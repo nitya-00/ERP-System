@@ -126,3 +126,37 @@ currently assigned only to `ADMIN`.
 
 Teacher and parent catalogue routes are intentionally not exposed yet: they
 must be scoped to actual teacher assignments and guardian-child enrolments.
+
+## Teacher records and assignments API
+
+Mounted at `/api/v1/teachers`. All routes require a valid ERP session; teacher
+management additionally requires `TEACHERS_MANAGE`, and assignment changes
+require `TEACHER_ASSIGNMENTS_MANAGE`. Both are currently `ADMIN` only, which the
+authorization tests assert.
+
+| Route | Purpose |
+| --- | --- |
+| `GET /` | list teachers, optional `?status=` and `?q=` search over name, employee number, and email |
+| `POST /` | create a teacher; a duplicate employee number is a `409` |
+| `GET /:id` | one teacher with their active assignments |
+| `PATCH /:id` | update contact details, designation, status; duplicate employee number still rejected |
+| `POST /:id/login` | create the teacher's portal login: Supabase Auth account, ERP user with the `TEACHER` role, and the `Teacher.userId` link |
+| `POST /:id/assignments` | assign a teacher to a class, section, and subject for an academic year |
+| `PATCH /assignments/:assignmentId` | change or deactivate an assignment |
+
+Business rules enforced in the service layer:
+
+- The academic year must exist and must not be `CLOSED`.
+- The section must belong to the selected class.
+- The subject must be mapped to that class for that academic year through
+  `ClassSubject`, so nobody can teach a subject the class does not offer.
+- One teacher can hold only one assignment for the same year/class/section/
+  subject (`409` otherwise).
+- A section has exactly one active class teacher per academic year: appointing
+  another demotes the previous holder and audits the replacement.
+- `POST /:id/login` is idempotent — repeating it for the same address returns
+  the existing login instead of creating a second account, and it refuses to
+  relink a teacher to a different address (`409`).
+
+Assignment history is never deleted: use `status: "INACTIVE"` on the assignment
+or `INACTIVE`/`ON_LEAVE` on the teacher.

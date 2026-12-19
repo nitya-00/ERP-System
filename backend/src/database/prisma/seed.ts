@@ -1,4 +1,4 @@
-import { PERMISSIONS, ROLES } from "../../common/constants/roles.js";
+import { PERMISSIONS, ROLES, ROLE_PERMISSIONS } from "../../common/constants/roles.js";
 import { getPrisma } from "../../config/database.js";
 
 async function main() {
@@ -78,20 +78,15 @@ async function main() {
     });
   }
 
-  for (const key of Object.values(PERMISSIONS)) {
+  const permissionKeys = Object.values(PERMISSIONS);
+  for (const key of permissionKeys) {
     await prisma.permission.upsert({ where: { key }, update: {}, create: { key } });
   }
-
-  const permissionByRole = {
-    ADMIN: Object.values(PERMISSIONS),
-    TEACHER: [PERMISSIONS.TEACHER_VIEW_ASSIGNED_CLASS, PERMISSIONS.ATTENDANCE_CREATE, PERMISSIONS.ATTENDANCE_UPDATE, PERMISSIONS.MARKS_CREATE, PERMISSIONS.MARKS_UPDATE],
-    PARENT: [PERMISSIONS.ATTENDANCE_VIEW_SELF, PERMISSIONS.RESULT_VIEW_SELF, PERMISSIONS.FEE_VIEW_SELF],
-  } as const;
 
   for (const key of ROLES) {
     const role = await prisma.role.upsert({ where: { key }, update: {}, create: { key, name: key } });
     const permissions = await prisma.permission.findMany({
-      where: { key: { in: [...permissionByRole[key]] } },
+      where: { key: { in: ROLE_PERMISSIONS[key] } },
       select: { id: true },
     });
     await prisma.rolePermission.deleteMany({ where: { roleId: role.id } });

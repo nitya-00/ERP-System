@@ -1,6 +1,7 @@
 import type { Request } from "express";
 import { describe, expect, it, vi } from "vitest";
 import { AppError } from "../../src/common/errors/app-error.js";
+import { PERMISSIONS, ROLES, ROLE_PERMISSIONS } from "../../src/common/constants/roles.js";
 import { authorizePermissions, authorizeRoles } from "../../src/middleware/authorization.middleware.js";
 
 const user = {
@@ -30,5 +31,34 @@ describe("authorization middleware", () => {
     const error = next.mock.calls[0][0];
     expect(error).toBeInstanceOf(AppError);
     expect(error.code).toBe("FORBIDDEN");
+  });
+});
+
+describe("role permission matrix", () => {
+  it("gives the admin every permission", () => {
+    expect(ROLE_PERMISSIONS.ADMIN).toEqual(Object.values(PERMISSIONS));
+  });
+
+  it("keeps teacher and assignment management admin-only", () => {
+    expect(ROLE_PERMISSIONS.ADMIN).toContain(PERMISSIONS.TEACHERS_MANAGE);
+    expect(ROLE_PERMISSIONS.ADMIN).toContain(PERMISSIONS.TEACHER_ASSIGNMENTS_MANAGE);
+    expect(ROLE_PERMISSIONS.TEACHER).not.toContain(PERMISSIONS.TEACHERS_MANAGE);
+    expect(ROLE_PERMISSIONS.TEACHER).not.toContain(PERMISSIONS.TEACHER_ASSIGNMENTS_MANAGE);
+    expect(ROLE_PERMISSIONS.PARENT).not.toContain(PERMISSIONS.TEACHERS_MANAGE);
+    expect(ROLE_PERMISSIONS.PARENT).not.toContain(PERMISSIONS.TEACHER_ASSIGNMENTS_MANAGE);
+  });
+
+  it("only grants self-scoped reads to parents", () => {
+    expect(ROLE_PERMISSIONS.PARENT).toEqual([
+      PERMISSIONS.ATTENDANCE_VIEW_SELF,
+      PERMISSIONS.RESULT_VIEW_SELF,
+      PERMISSIONS.FEE_VIEW_SELF,
+    ]);
+    expect(ROLE_PERMISSIONS.PARENT).not.toContain(PERMISSIONS.ADMIN_STUDENT_CREATE);
+    expect(ROLE_PERMISSIONS.TEACHER).not.toContain(PERMISSIONS.ADMIN_FEES_MANAGE);
+  });
+
+  it("covers every declared role", () => {
+    expect(Object.keys(ROLE_PERMISSIONS).sort()).toEqual([...ROLES].sort());
   });
 });

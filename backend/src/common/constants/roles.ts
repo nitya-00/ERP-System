@@ -19,3 +19,26 @@ export const PERMISSIONS = {
   TEACHERS_MANAGE: "TEACHERS_MANAGE",
   TEACHER_ASSIGNMENTS_MANAGE: "TEACHER_ASSIGNMENTS_MANAGE",
 } as const;
+
+export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
+
+/**
+ * The single source of truth for what each role may do. The seed writes these
+ * into RolePermission, the authorization middleware enforces them, and the
+ * authorization tests assert on them.
+ */
+export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
+  ADMIN: Object.values(PERMISSIONS),
+  TEACHER: [
+    PERMISSIONS.TEACHER_VIEW_ASSIGNED_CLASS,
+    PERMISSIONS.ATTENDANCE_CREATE,
+    PERMISSIONS.ATTENDANCE_UPDATE,
+    PERMISSIONS.MARKS_CREATE,
+    PERMISSIONS.MARKS_UPDATE,
+  ],
+  PARENT: [
+    PERMISSIONS.ATTENDANCE_VIEW_SELF,
+    PERMISSIONS.RESULT_VIEW_SELF,
+    PERMISSIONS.FEE_VIEW_SELF,
+  ],
+};
