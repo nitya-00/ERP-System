@@ -160,3 +160,50 @@ Business rules enforced in the service layer:
 
 Assignment history is never deleted: use `status: "INACTIVE"` on the assignment
 or `INACTIVE`/`ON_LEAVE` on the teacher.
+
+## Students, guardians and enrolments API
+
+The schema adds `Student`, `Guardian`, `GuardianStudent`, and `Enrollment`, with
+the migration `20261220000000_students_guardians_enrollments`. Apply it with
+`npm run prisma:migrate:deploy` and re-run `npm run prisma:seed` so the two new
+permissions (`ADMIN_STUDENT_VIEW`, `CHILDREN_VIEW_SELF`) exist before calling
+these routes.
+
+### `/api/v1/students`
+
+| Route | Permission | Purpose |
+| --- | --- | --- |
+| `GET /` | `ADMIN_STUDENT_VIEW` | paginated search (`q`, `classId`, `sectionId`, `academicYearId`, `status`, `page`, `limit`); class and year filters match the *current* placement |
+| `POST /` | `ADMIN_STUDENT_CREATE` | create a student, optionally with an enrolment and guardians in one transaction |
+| `GET /:id` | scoped per student | see below |
+| `PATCH /:id` | `ADMIN_STUDENT_UPDATE` | edit records; duplicate admission number is `409` |
+| `POST /:id/enrollments` | `ADMIN_STUDENT_UPDATE` | place the student in a class/section for a year |
+| `POST /:id/guardians` | `ADMIN_STUDENT_UPDATE` | link an existing guardian, or create and link a new one |
+| `DELETE /:id/guardians/:guardianId` | `ADMIN_STUDENT_UPDATE` | unlink (audited; the guardian record itself is kept) |
+
+### `/api/v1/children`
+
+`GET /` with `CHILDREN_VIEW_SELF` returns a parent's own children, resolved only
+through `GuardianStudent`.
+
+### `/api/v1/guardians`
+
+`GET /`, `POST /`, `PATCH /:id` for administrator management, plus
+`POST /:id/login` (ADMIN only) which creates the parent-portal account: Supabase
+Auth user, ERP user with the `PARENT` role, and the `Guardian.userId` link.
+
+### Access rules
+
+- A student read goes through one path: `canViewStudent`. Admins see their
+  school, guardians see only linked children, and teachers see only students
+  whose current section appears in their own active assignments.
+- Anyone else receives the same `404` as a missing record, so ids cannot be
+  probed, and the required authorization test proves teacher A cannot reach
+  student B while parent A cannot reach child B.
+- Responses are projected per role: a teacher receives the academic placement
+  only — no address, phone, blood group, email, guardian or enrolment history —
+  while a guardian receives the full record of their own child.
+- A student holds at most one enrolment per academic year (database unique
+  constraint). Moving to a later year adds a row and marks the old one
+  `PROMOTED`; a class or section change inside the same year rewrites that
+  year's row and writes an audit event with the previous values.

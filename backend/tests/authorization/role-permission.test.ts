@@ -50,12 +50,15 @@ describe("role permission matrix", () => {
 
   it("only grants self-scoped reads to parents", () => {
     expect(ROLE_PERMISSIONS.PARENT).toEqual([
+      PERMISSIONS.CHILDREN_VIEW_SELF,
       PERMISSIONS.ATTENDANCE_VIEW_SELF,
       PERMISSIONS.RESULT_VIEW_SELF,
       PERMISSIONS.FEE_VIEW_SELF,
     ]);
     expect(ROLE_PERMISSIONS.PARENT).not.toContain(PERMISSIONS.ADMIN_STUDENT_CREATE);
+    expect(ROLE_PERMISSIONS.PARENT).not.toContain(PERMISSIONS.ADMIN_STUDENT_VIEW);
     expect(ROLE_PERMISSIONS.TEACHER).not.toContain(PERMISSIONS.ADMIN_FEES_MANAGE);
+    expect(ROLE_PERMISSIONS.TEACHER).not.toContain(PERMISSIONS.CHILDREN_VIEW_SELF);
   });
 
   it("covers every declared role", () => {

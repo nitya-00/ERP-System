@@ -154,9 +154,14 @@ The initial Prisma migration has been applied to the configured Supabase
 PostgreSQL database. It contains The New Horizon Academy and Technology Center,
 the active 2026-27 academic year, 11 classes, 16 sections, and 8 provisional
 subjects. Secrets remain only in local environment files and are not stored in
-this repository. Feature APIs now cover academic setup and teacher records with
-assignments, and ERP users are provisioned with `npm run provision`; students,
-attendance, admissions, exams, fees, and notices are still to come.
+this repository. Feature APIs now cover academic setup, teacher records with
+assignments, and students with guardians and enrolments; ERP users are
+provisioned with `npm run provision`. Attendance, admissions, exams, fees, and
+notices are still to come.
+
+The students/guardians migration is generated but not yet applied — run
+`npm run prisma:migrate:deploy` and `npm run prisma:seed` in `backend/` once the
+database is reachable.
 
 The recommended small implementation sequence is:
 
@@ -166,7 +171,9 @@ The recommended small implementation sequence is:
 2. ~~Add teachers, class-teacher/subject-teacher assignments~~ (done:
    `/api/v1/teachers`, including `POST /:id/login` for teacher portal accounts);
    final class-wise subject mappings still wait on the school's confirmation.
-3. Add read-only student profiles with ownership checks for every role.
+3. ~~Add read-only student profiles with ownership checks for every role~~
+   (done: `/api/v1/students`, `/api/v1/children`, `/api/v1/guardians`, with the
+   `canViewStudent` scope rule and its authorization tests).
 4. Move admissions, attendance, fees, and exams one feature at a time from mock
    data to API-backed data.
 5. Add audit logging, file storage, notifications, reporting exports, and payment
