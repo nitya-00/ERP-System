@@ -155,11 +155,11 @@ PostgreSQL database. It contains The New Horizon Academy and Technology Center,
 the active 2026-27 academic year, 11 classes, 16 sections, and 8 provisional
 subjects. Secrets remain only in local environment files and are not stored in
 this repository. Feature APIs now cover academic setup, teacher records with
-assignments, and students with guardians and enrolments; ERP users are
-provisioned with `npm run provision`. Attendance, admissions, exams, fees, and
+assignments, students with guardians and enrolments, and daily attendance; ERP
+users are provisioned with `npm run provision`. Admissions, exams, fees, and
 notices are still to come.
 
-The students/guardians migration is generated but not yet applied — run
+Two migrations are generated but not yet applied — run
 `npm run prisma:migrate:deploy` and `npm run prisma:seed` in `backend/` once the
 database is reachable.
 
@@ -175,7 +175,9 @@ The recommended small implementation sequence is:
    (done: `/api/v1/students`, `/api/v1/children`, `/api/v1/guardians`, with the
    `canViewStudent` scope rule and its authorization tests).
 4. Move admissions, attendance, fees, and exams one feature at a time from mock
-   data to API-backed data.
+   data to API-backed data. Attendance is done on the backend
+   (`/api/v1/attendance` — sessions, rosters, parent summaries); admissions,
+   fees, and exams are next.
 5. Add audit logging, file storage, notifications, reporting exports, and payment
    provider integration only when their earlier dependencies are stable.
 

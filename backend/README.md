@@ -207,3 +207,31 @@ Auth user, ERP user with the `PARENT` role, and the `Guardian.userId` link.
   constraint). Moving to a later year adds a row and marks the old one
   `PROMOTED`; a class or section change inside the same year rewrites that
   year's row and writes an audit event with the previous values.
+
+## Attendance API
+
+Migration `20261220010000_attendance_sessions_records` adds `AttendanceSession`
+(one register per section per day, enforced by a unique constraint) and
+`AttendanceRecord` (one row per student per session).
+
+| Route | Permission | Purpose |
+| --- | --- | --- |
+| `GET /api/v1/attendance/sessions` | scoped | registers, filtered by class/section/year/date range; teachers receive only their own sections |
+| `GET /api/v1/attendance/sessions/:id` | scoped | one register with a calculated summary |
+| `POST /api/v1/attendance/sessions` | `ATTENDANCE_CREATE` | take a register for a section and day |
+| `PATCH /api/v1/attendance/sessions/:id` | `ATTENDANCE_UPDATE` | correct a register; its rows are replaced |
+| `GET /api/v1/attendance/roster` | scoped | the section's students for a date, with anything already marked — the teacher's take-attendance screen |
+| `GET /api/v1/attendance/children` | `ATTENDANCE_VIEW_SELF` | a parent's linked children with summaries and recent registers |
+
+Rules enforced in the service:
+
+- The actor must be an admin, or a teacher with an active assignment in that
+  section (`403` otherwise).
+- Every student in the register must have an active placement in that section
+  for that academic year, and may appear only once.
+- The date must fall inside the selected academic year; the section must belong
+  to the class.
+- Saving is transactional: the register and all of its rows commit together or
+  roll back together, and each save writes an audit event with the summary.
+- Summaries are always calculated from records (`PRESENT` + `LATE` over total,
+  one decimal) — never read from a stored percentage.
