@@ -82,6 +82,34 @@ teacher assignments were seeded. Configure both `backend/.env` and
 flow. Feature APIs are deliberately the next phase. Read the complete product context in
 [`../sources/project-context.md`](../sources/project-context.md).
 
+## Provisioning ERP users
+
+Authentication is useless until real accounts exist. `npm run provision`
+creates the Supabase Auth user, the ERP `User` row, and the role assignment in
+one step, and writes a `USER_PROVISIONED` audit event.
+
+```bash
+# first account (principal / administrator)
+npm run provision -- create --email principal@school.edu --role ADMIN --name "Vandana Rao"
+
+# inspect everything that has been provisioned
+npm run provision -- list
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--email` | required login address |
+| `--role` | `ADMIN`, `TEACHER`, or `PARENT` (there is no student login role) |
+| `--name` | display name shown in the portal |
+| `--password` | initial password, minimum 8 characters; generated and printed when omitted |
+| `--school` | school code, defaults to `NHATC` |
+
+The script needs `SUPABASE_SERVICE_ROLE_KEY` in `backend/.env` next to the
+existing `SUPABASE_URL`. It is server-only, never shipped to the browser, and
+like every other secret it is not committed. If the auth user already exists it
+is reused rather than duplicated, and re-running with a new password resets the
+ERP row safely.
+
 ## Academic setup API
 
 The first Phase 3 API slice is mounted at `/api/v1/academics`. Every route

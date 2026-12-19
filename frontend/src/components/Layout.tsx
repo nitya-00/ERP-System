@@ -78,38 +78,18 @@ export const NAV: Record<string, { label: string; items: NavItem[] }[]> = {
       ],
     },
   ],
-  student: [
-    {
-      label: "My School",
-      items: [
-        { to: "/student", label: "My Dashboard", icon: "home" },
-        { to: "/student/attendance", label: "Attendance", icon: "check" },
-        { to: "/student/results", label: "Results", icon: "file" },
-        { to: "/student/fees", label: "Fees", icon: "wallet" },
-      ],
-    },
-    {
-      label: "Communication",
-      items: [
-        { to: "/student/notices", label: "Notices", icon: "mega" },
-        { to: "/student/notifications", label: "Notifications", icon: "bell" },
-      ],
-    },
-  ],
 };
 
 const roleEmoji: Record<string, string> = {
   admin: "👨‍💼",
   teacher: "👩‍🏫",
   parent: "👨‍👩‍👧",
-  student: "🎓",
 };
 
 const roleHome: Record<string, string> = {
   admin: "/admin",
   teacher: "/teacher",
   parent: "/parent",
-  student: "/student",
 };
 
 export default function Layout({ children, title }: { children: ReactNode; title: string }) {

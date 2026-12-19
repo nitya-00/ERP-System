@@ -11,9 +11,9 @@ import {
 import { Badge, Card, Empty, Icon, Modal, PageHead, Stat, statusTone } from "../components/ui";
 
 const audiences: { id: Audience; emoji: string; hint: string; roles: Role[] }[] = [
-  { id: "Entire School", emoji: "🏫", hint: "Everyone in the ERP", roles: ["admin", "teacher", "parent", "student"] },
-  { id: "Class", emoji: "📚", hint: "A specific class", roles: ["admin", "teacher", "parent", "student"] },
-  { id: "Section", emoji: "🅰️", hint: "A single section", roles: ["admin", "teacher", "parent", "student"] },
+  { id: "Entire School", emoji: "🏫", hint: "Everyone in the ERP", roles: ["admin", "teacher", "parent"] },
+  { id: "Class", emoji: "📚", hint: "A specific class", roles: ["admin", "teacher", "parent"] },
+  { id: "Section", emoji: "🅰️", hint: "A single section", roles: ["admin", "teacher", "parent"] },
   { id: "Parents", emoji: "👨‍👩‍👧", hint: "Guardians only", roles: ["admin", "parent"] },
   { id: "Teachers", emoji: "👩‍🏫", hint: "Faculty only", roles: ["admin", "teacher"] },
 ];

@@ -8,6 +8,8 @@ const schema = z.object({
   FRONTEND_ORIGIN: z.string().url().default("http://localhost:5173"),
   SUPABASE_URL: z.string().url().optional(),
   SUPABASE_ANON_KEY: z.string().optional(),
+  /** Server-only key used to create Supabase Auth accounts during provisioning. Never expose to the browser. */
+  SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
   SUPABASE_JWT_ISSUER: z.string().optional(),
   SUPABASE_JWT_AUDIENCE: z.string().default("authenticated"),
 });

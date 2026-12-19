@@ -20,7 +20,6 @@ import MyChildren from "./pages/parent/MyChildren";
 import ParentFees from "./pages/parent/Fees";
 import ParentAttendance from "./pages/parent/Attendance";
 import ParentResults from "./pages/parent/Results";
-import StudentHome from "./pages/student/Home";
 import { useApp } from "./store/AppContext";
 import { classSections as allClasses, classLabel, type Role } from "./data/db";
 
@@ -49,13 +48,6 @@ const titles: Record<string, string> = {
   "/parent/results": "Results",
   "/parent/notices": "Notices",
   "/parent/notifications": "Notifications",
-
-  "/student": "My Dashboard",
-  "/student/attendance": "Attendance",
-  "/student/results": "Results",
-  "/student/fees": "Fees",
-  "/student/notices": "Notices",
-  "/student/notifications": "Notifications",
 };
 
 /** routes that are not statically mapped (e.g. a single class) get a live title */
@@ -132,15 +124,6 @@ export default function App() {
         <Route path="fees" element={<ParentFees />} />
         <Route path="attendance" element={<ParentAttendance />} />
         <Route path="results" element={<ParentResults />} />
-        <Route path="notices" element={<Notices title="Notices" />} />
-        <Route path="notifications" element={<Notifications title="Notifications" />} />
-      </Route>
-
-      <Route path="/student" element={<Portal role="student" />}>
-        <Route index element={<StudentHome />} />
-        <Route path="attendance" element={<ParentAttendance />} />
-        <Route path="results" element={<ParentResults />} />
-        <Route path="fees" element={<ParentFees />} />
         <Route path="notices" element={<Notices title="Notices" />} />
         <Route path="notifications" element={<Notifications title="Notifications" />} />
       </Route>

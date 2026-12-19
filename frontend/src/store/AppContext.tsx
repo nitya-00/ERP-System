@@ -123,8 +123,8 @@ type AuthState = {
 };
 
 function portalRole(identity: ApiIdentity): Role {
-  const role = identity.roles.find((value): value is "ADMIN" | "TEACHER" | "PARENT" | "STUDENT" =>
-    ["ADMIN", "TEACHER", "PARENT", "STUDENT"].includes(value),
+  const role = identity.roles.find((value): value is "ADMIN" | "TEACHER" | "PARENT" =>
+    ["ADMIN", "TEACHER", "PARENT"].includes(value),
   );
   if (!role) throw new Error("Your account has no supported ERP portal role.");
   return role.toLowerCase() as Role;

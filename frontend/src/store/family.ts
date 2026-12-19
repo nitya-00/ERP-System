@@ -1,9 +1,8 @@
 import { useApp } from "./AppContext";
-import { demoParentChildren, demoStudentId } from "../data/db";
+import { demoParentChildren } from "../data/db";
 
-/** Children visible to the signed-in parent (or the student themselves). */
+/** Children visible to the signed-in parent. Students have no ERP login. */
 export function useFamily() {
-  const { students, role } = useApp();
-  const ids = role === "student" ? [demoStudentId] : demoParentChildren;
-  return students.filter((s) => ids.includes(s.id));
+  const { students } = useApp();
+  return students.filter((s) => demoParentChildren.includes(s.id));
 }

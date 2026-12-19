@@ -2,7 +2,7 @@
 
 School ERP is a role-based school management system for running the daily
 academic, administrative, financial, and communication work of a school. It
-provides separate portals for administrators, teachers, parents, and students so
+provides separate portals for administrators, teachers, and parents so
 each person sees only the information and actions relevant to them.
 
 The current product is a React frontend with realistic local demo data. A Node.js
@@ -70,20 +70,12 @@ The parent portal is centred on the children linked to that parent account.
 A parent must only be able to access records for children explicitly linked to
 their account.
 
-### Student portal
+### Students
 
-The student portal gives students access to their own school information.
-
-| Area | Student capabilities |
-| --- | --- |
-| Dashboard | View personal academic and school updates. |
-| Attendance | Review their own attendance record. |
-| Results | View their own published marks and results. |
-| Fees | View fee status and receipts made available to the student account. |
-| Notices | Read notices addressed to students, their class, section, or school. |
-| Notifications | View personal school alerts and reminders. |
-
-A student must only ever access their own profile and records.
+Students do not get their own ERP login. Every student is a record linked to
+their guardian's account, and parents review attendance, results, fees, and
+notices for their own children. The ERP therefore has exactly three portal
+roles: `ADMIN`, `TEACHER`, and `PARENT`.
 
 ## Access and privacy rules
 
@@ -93,7 +85,6 @@ The system is role-based, but role checks are only the first layer:
   administrative permissions.
 - Teachers are additionally checked against their assigned classes and subjects.
 - Parents are additionally checked against guardian-to-student links.
-- Students are additionally checked against their own student record.
 - Financial activity, admission decisions, attendance changes, marks publication,
   and other sensitive changes should create audit records in the backend.
 - Fee amounts have a privacy control in the current interface.
@@ -104,7 +95,7 @@ The system is role-based, but role checks are only the first layer:
 ERP System/
   frontend/                 React 19 + TypeScript + Vite user interface
     src/
-      pages/                Admin, teacher, parent, and student screens
+      pages/                Admin, teacher, and parent screens
       components/           Shared UI and application layout
       store/                Current local application state
       data/                 Current demo data
@@ -127,7 +118,7 @@ The backend uses Node.js and Express and follows a modular-monolith design: one
 API service, a PostgreSQL database, and separate modules for each school domain.
 Feature modules will contain their routes, controllers, services, validation, and
 database repositories. Role portal modules will compose only the data appropriate
-for admin, teacher, parent, and student dashboards.
+for admin, teacher, and parent dashboards.
 
 See [backend/README.md](backend/README.md) for the backend folder structure and
 implementation boundaries.
@@ -167,8 +158,9 @@ this repository. Feature routes and ERP-user provisioning are still next.
 
 The recommended small implementation sequence is:
 
-1. Add protected admin APIs for the existing school setup, then provision the
-   first ERP users and role assignments.
+1. ~~Add protected admin APIs for the existing school setup~~ (done: `/api/v1/academics`), then
+   provision the first ERP users and role assignments
+   (`npm run provision` — needs `SUPABASE_SERVICE_ROLE_KEY` in `backend/.env`).
 2. Add teachers, class-teacher/subject-teacher assignments, and final
    class-wise subject mappings when the school supplies the details.
 3. Add read-only student profiles with ownership checks for every role.

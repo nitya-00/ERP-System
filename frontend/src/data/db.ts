@@ -2,7 +2,7 @@
 // School ERP — seed data (mock database)
 // ============================================================
 
-export type Role = "admin" | "teacher" | "parent" | "student";
+export type Role = "admin" | "teacher" | "parent";
 
 export type Student = {
   id: string;
@@ -453,7 +453,7 @@ export const seedNotices: Notice[] = [
     authorRole: "admin",
     date: at(-1, "08:15"),
     push: true,
-    forRoles: ["admin", "teacher", "parent", "student"],
+    forRoles: ["admin", "teacher", "parent"],
   },
   {
     id: "N-02",
@@ -466,7 +466,7 @@ export const seedNotices: Notice[] = [
     authorRole: "admin",
     date: at(-3, "11:40"),
     push: true,
-    forRoles: ["admin", "teacher", "parent", "student"],
+    forRoles: ["admin", "teacher", "parent"],
   },
   {
     id: "N-03",
@@ -505,17 +505,17 @@ export const seedNotices: Notice[] = [
     authorRole: "teacher",
     date: at(-6, "13:05"),
     push: true,
-    forRoles: ["admin", "teacher", "student"],
+    forRoles: ["admin", "teacher"],
   },
 ];
 
 export const seedNotifications: AppNotification[] = [
-  { id: "NT-01", title: "School closed tomorrow", body: "Heavy rainfall — school will remain closed tomorrow for all classes.", kind: "alert", date: at(-1, "08:16"), forRoles: ["admin", "teacher", "parent", "student"], read: false },
+  { id: "NT-01", title: "School closed tomorrow", body: "Heavy rainfall — school will remain closed tomorrow for all classes.", kind: "alert", date: at(-1, "08:16"), forRoles: ["admin", "teacher", "parent"], read: false },
   { id: "NT-02", title: "Fee payment pending", body: "Term-2 tuition fee for 6 students is overdue. Please review the Fees module.", kind: "reminder", date: at(-1, "07:30"), forRoles: ["admin"], read: false },
   { id: "NT-03", title: "Attendance below 75%", body: "3 students in Third A have fallen below the 75% attendance threshold.", kind: "alert", date: at(-2, "17:45"), forRoles: ["admin", "teacher"], read: false },
-  { id: "NT-04", title: "Marks published", body: "Unit Test 1 results for Class Eighth are now published and visible to parents.", kind: "success", date: at(-3, "12:10"), forRoles: ["admin", "teacher", "parent", "student"], read: true },
+  { id: "NT-04", title: "Marks published", body: "Unit Test 1 results for Class Eighth are now published and visible to parents.", kind: "success", date: at(-3, "12:10"), forRoles: ["admin", "teacher", "parent"], read: true },
   { id: "NT-05", title: "New admission applications", body: "3 new applications received today. Review them in the Admissions module.", kind: "info", date: at(-3, "09:05"), forRoles: ["admin"], read: true },
-  { id: "NT-06", title: "PTM this Saturday", body: "Parent–Teacher Meeting this Saturday, 9:00 AM – 1:00 PM.", kind: "reminder", date: at(-4, "09:10"), forRoles: ["parent", "student"], read: false },
+  { id: "NT-06", title: "PTM this Saturday", body: "Parent–Teacher Meeting this Saturday, 9:00 AM – 1:00 PM.", kind: "reminder", date: at(-4, "09:10"), forRoles: ["parent"], read: false },
   { id: "NT-07", title: "Attendance marked", body: "Attendance for Third A has been submitted for today.", kind: "success", date: at(-1, "09:02"), forRoles: ["teacher"], read: false },
 ];
 
@@ -547,15 +547,6 @@ export const demoUsers: Record<Role, { name: string; email: string; password: st
   admin: { name: "Vandana Rao", email: "admin@school.edu", password: "admin123", subtitle: "Principal / Administrator" },
   teacher: { name: "Anjali Deshpande", email: "teacher@school.edu", password: "teach123", subtitle: "Mathematics — First, Second & Third" },
   parent: { name: "Sunil Kulkarni", email: "parent@school.edu", password: "parent123", subtitle: "Parent of 2 children" },
-  student: {
-    name: students.find((s) => s.id === demoStudentId)?.name ?? "Aarav Sharma",
-    email: "student@school.edu",
-    password: "study123",
-    subtitle: classLabel(
-      students.find((s) => s.id === demoStudentId)?.className ?? "Eighth",
-      students.find((s) => s.id === demoStudentId)?.section ?? "",
-    ),
-  },
 };
 
 /* ---------------------------------------------------------

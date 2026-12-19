@@ -11,7 +11,8 @@
     "prisma:generate": "prisma generate --schema src/database/prisma/schema.prisma",
     "prisma:migrate:dev": "prisma migrate dev --schema src/database/prisma/schema.prisma",
     "prisma:migrate:deploy": "prisma migrate deploy --schema src/database/prisma/schema.prisma",
-    "prisma:seed": "tsx src/database/prisma/seed.ts"
+    "prisma:seed": "tsx src/database/prisma/seed.ts",
+    "provision": "tsx src/database/provision-users.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.0",
