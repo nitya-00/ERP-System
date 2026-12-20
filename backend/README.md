@@ -382,3 +382,28 @@ class/section) and creates one `Notification` per user with
 `skipDuplicates`, so re-publishing never doubles an inbox. Notifications are
 in-app read/unread records only for now — email, SMS, WhatsApp, and push are
 later channels on the same rows.
+
+## Reports API (CSV exports)
+
+`/api/v1/reports` is admin-only (`authenticate` + `authorizeRoles("ADMIN")`)
+because every export is school-wide data. Each route answers `text/csv` with a
+`Content-Disposition` filename dated to the run (`students-2026-12-20.csv`)
+instead of a JSON envelope.
+
+| Route | Purpose |
+| --- | --- |
+| `GET /students` | roster with class, section, roll number, year, status; filter `classId`, `sectionId`, `academicYearId`, `status` |
+| `GET /attendance` | per-student present/late/absent/excused counts and attendance % over `from`…`to` (required), for a year, optionally a class/section |
+| `GET /fees` | every invoice with calculated total/paid/balance/state; `?view=defaulters` reports only overdue balances, worst-first with `Days Overdue` |
+| `GET /results?examId=` | published marks with percentage, grade, PASS/FAIL; unpublished sheets are never exported |
+
+`reports.scope.ts` holds the pure parts, unit tested:
+
+- `toCsv`/`csvCell` implement RFC 4180 quoting (commas, quotes, newlines) and
+  neutralize spreadsheet **formula injection** (`=`, `+`, `-`, `@` prefixes).
+- `defaulters` derives days-overdue from the due date and balance from items
+  minus payments — only invoices past due *with* a balance qualify, sorted
+  most-overdue first.
+- Attendance percentages recompute from records with the same `LATE counts`
+  rule as the summaries.
+- An attendance window ending before it starts is a `400`.

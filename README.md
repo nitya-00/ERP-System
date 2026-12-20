@@ -182,9 +182,11 @@ The recommended small implementation sequence is:
    what remains is wiring the frontend to them.
 5. ~~Add audit logging, file storage, notifications, reporting exports, and payment
    provider integration only when their earlier dependencies are stable~~
-   (audit logging and in-app notifications are done: `/api/v1/notices` with
-   `ALL`/`ROLE`/`CLASS`/`SECTION` targeting and `/api/v1/notifications` for each
-   user's own inbox; file storage, exports, and payment providers remain).
+   (audit logging, in-app notifications — `/api/v1/notices` with
+   `ALL`/`ROLE`/`CLASS`/`SECTION` targeting plus `/api/v1/notifications` — and
+   CSV exports (`/api/v1/reports/{students,attendance,fees,results}`,
+   admin-only, formula-injection-safe, with a defaulters view) are done; file
+   storage and payment providers remain).
 
 ## Current limitations
 
