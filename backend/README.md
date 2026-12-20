@@ -308,3 +308,39 @@ children. Only sheets whose status reached `PUBLISHED` are ever collected.
 - Marks entry replaces the sheet's rows transactionally: every student must be
   in the section's active roster for the exam's year, appear once, and stay
   within `0…maxMarks`.
+
+## Fees API
+
+Migration `20261220040000_fee_structures_invoices_payments` adds
+`FeeStructure`/`FeeItem`, `Invoice`/`InvoiceItem`, and `Payment`.
+
+Fees are never stored on a student. A structure holds labelled amounts per
+academic year and class; generating invoices *copies* those amounts into
+invoice items at that moment, so a later structure edit never rewrites
+invoices already issued.
+
+| Route | Permission | Purpose |
+| --- | --- | --- |
+| `GET/POST /api/v1/fees/structures`, `GET/PATCH /:id` | `ADMIN_FEES_MANAGE` | structures with labelled items; unique per year+class+name |
+| `POST /:id/invoices` | `ADMIN_FEES_MANAGE` | invoice every actively-enrolled student in the class (or one `sectionId`); students already invoiced from this structure are skipped, so regenerating is safe |
+| `GET /api/v1/fees/invoices` | session, scoped | list; a parent's request is always intersected with their linked children, whatever they pass in the query |
+| `GET /api/v1/fees/invoices/:id` | scoped | invoice with derived `total`, `paid`, `balance`, `state` |
+| `POST /:id/payments` | `ADMIN_FEES_MANAGE` | record a partial or full payment |
+| `GET /api/v1/fees/children` | `FEE_VIEW_SELF` | a parent's own children's invoices |
+
+### Money rules (`fees.scope.ts`, unit tested)
+
+- `total`, `paid`, `balance`, and `state` are **always calculated** from items
+  and payments — never stored, so an invoice cannot drift from its receipts.
+- `state` is `UNPAID` → `PARTIALLY_PAID` → `PAID`, or `OVERDUE` once the due
+  date has passed with anything outstanding; a paid invoice is never overdue.
+- Payments must be positive and cannot exceed the balance: installments are
+  fine, overpayment is a `400`, and a settled invoice accepts nothing more.
+- The balance is re-read **inside** the payment transaction, so two clerks
+  cannot both take the last installment.
+- Receipt numbers (`RCP-YYYY-NNNN`) and invoice numbers (`INV-YYYY-NNNNN`) are
+  derived from the highest existing number per school, not a count, so
+  concurrent generation cannot mint duplicates; a caller-supplied receipt
+  number that already exists is `409`.
+- Reading an invoice follows the student rule: admins see the school,
+  guardians only their linked children (`404` otherwise), teachers nothing.
