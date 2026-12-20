@@ -156,11 +156,11 @@ the active 2026-27 academic year, 11 classes, 16 sections, and 8 provisional
 subjects. Secrets remain only in local environment files and are not stored in
 this repository. Feature APIs now cover academic setup, teacher records with
 assignments, students with guardians and enrolments, daily attendance,
-admissions, exams with published results, and fees with invoices and partial
-payments; ERP users are provisioned with `npm run provision`. Notices are still
-to come.
+admissions, exams with published results, fees with invoices and partial
+payments, and targeted notices with an in-app notification inbox; ERP users are
+provisioned with `npm run provision`.
 
-Five migrations are generated but not yet applied — run
+Six migrations are generated but not yet applied — run
 `npm run prisma:migrate:deploy` and `npm run prisma:seed` in `backend/` once the
 database is reachable.
 
@@ -180,15 +180,20 @@ The recommended small implementation sequence is:
    (`/api/v1/attendance`, `/api/v1/admissions`, `/api/v1/exams` with
    `/api/v1/results/children`, and `/api/v1/fees` with `/api/v1/fees/children`);
    what remains is wiring the frontend to them.
-5. Add audit logging, file storage, notifications, reporting exports, and payment
-   provider integration only when their earlier dependencies are stable. Audit
-   logging for sensitive changes is already in place.
+5. ~~Add audit logging, file storage, notifications, reporting exports, and payment
+   provider integration only when their earlier dependencies are stable~~
+   (audit logging and in-app notifications are done: `/api/v1/notices` with
+   `ALL`/`ROLE`/`CLASS`/`SECTION` targeting and `/api/v1/notifications` for each
+   user's own inbox; file storage, exports, and payment providers remain).
 
 ## Current limitations
 
-- Frontend records are demo data, persisted locally in the browser.
+- Frontend records are demo data, persisted locally in the browser — the
+  feature APIs exist but the screens are not wired to them yet.
 - Supabase credentials remain local and are never committed. The database schema
   and initial school catalogue are live, but ERP user accounts still need to be
-  provisioned before live sign-in is useful.
-- School-domain feature APIs, file storage, payments, and notifications are not
+  provisioned before live sign-in is useful, and the six migrations generated
+  offline still need `npm run prisma:migrate:deploy` once the database is
+  reachable.
+- File storage, reporting exports, and real payment-provider integration are not
   implemented yet.

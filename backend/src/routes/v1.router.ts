@@ -9,6 +9,7 @@ import { attendanceRouter } from "../modules/attendance/attendance.routes.js";
 import { admissionsRouter } from "../modules/admissions/admissions.routes.js";
 import { examsRouter, resultsRouter } from "../modules/exams/exams.routes.js";
 import { feesRouter, childFeesRouter } from "../modules/fees/fees.routes.js";
+import { noticesRouter, notificationsRouter } from "../modules/notices/notices.routes.js";
 
 export const v1Router = Router();
 
@@ -29,5 +30,7 @@ v1Router.use("/results", resultsRouter);
 // feesRouter falls through for /fees/children, which childFeesRouter serves.
 v1Router.use("/fees", feesRouter);
 v1Router.use("/fees", childFeesRouter);
+v1Router.use("/notices", noticesRouter);
+v1Router.use("/notifications", notificationsRouter);
 
 // Domain routers mount here as their approved implementation phases begin.

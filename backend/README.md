@@ -344,3 +344,41 @@ invoices already issued.
   number that already exists is `409`.
 - Reading an invoice follows the student rule: admins see the school,
   guardians only their linked children (`404` otherwise), teachers nothing.
+
+## Notices and notifications API
+
+Migration `20261220050000_notices_audiences_notifications` adds `Notice`,
+`NoticeAudience`, and `Notification`.
+
+| Route | Permission | Purpose |
+| --- | --- | --- |
+| `GET /api/v1/notices` | session, scoped | non-admins only receive `PUBLISHED` notices inside their window whose audience matches them |
+| `GET /:id` | session, scoped | a notice outside your audiences is the usual `404` |
+| `POST /`, `PATCH /:id` | `ADMIN_NOTICES_CREATE` | drafts; edits are refused once published |
+| `POST /:id/publish` | `ADMIN_NOTICES_CREATE` | publish and fan out notifications |
+| `POST /:id/archive` | `ADMIN_NOTICES_CREATE` | withdraw a published notice |
+| `GET /api/v1/notifications` | session | own inbox, `?unread=true`, with `unreadCount` |
+| `POST /api/v1/notifications/:id/read`, `/read-all` | session | mark read (own rows only) |
+
+### Targeting (`notices.scope.ts`, unit tested)
+
+A notice carries one or more audiences: `ALL`, `ROLE`, `CLASS`, or `SECTION`.
+The same rule runs in two places — as a pure function for reads, and as its
+SQL twin (`audienceWhere`) so list pagination stays exact:
+
+- `ALL` reaches everyone; `ROLE` reaches holders of that role;
+- `CLASS`/`SECTION` reaches the **teachers assigned** to it and the
+  **guardians of students actively placed** in it — nobody else.
+- Class and section ids are verified against the school at creation, so a
+  typo'd audience cannot silently never match.
+- A `DRAFT` or expired notice is invisible to non-admins; only staff see
+  their own drafts.
+
+### Publishing and the inbox
+
+Publishing resolves every audience to concrete user ids (active users for
+`ALL`, role members for `ROLE`, assigned teachers + linked guardians for
+class/section) and creates one `Notification` per user with
+`skipDuplicates`, so re-publishing never doubles an inbox. Notifications are
+in-app read/unread records only for now — email, SMS, WhatsApp, and push are
+later channels on the same rows.

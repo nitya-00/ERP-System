@@ -105,6 +105,26 @@ enum PaymentMethod {
   OTHER
 }
 
+enum NoticePriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum NoticeAudienceType {
+  ALL
+  ROLE
+  CLASS
+  SECTION
+}
+
+enum NoticeStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
 model School {
   id            String         @id @default(cuid())
   code          String         @unique
@@ -132,6 +152,9 @@ model School {
   invoices      Invoice[]
   invoiceItems  InvoiceItem[]
   payments      Payment[]
+  notices       Notice[]
+  noticeAudiences NoticeAudience[]
+  notifications Notification[]
   auditLogs     AuditLog[]
   terms         Term[]
   classes       SchoolClass[]
@@ -153,6 +176,7 @@ model User {
   school      School      @relation(fields: [schoolId], references: [id], onDelete: Restrict)
   roles       UserRole[]
   auditLogs   AuditLog[]  @relation("AuditActor")
+  notifications Notification[]
 
   @@unique([schoolId, authUserId])
   @@unique([schoolId, email])
@@ -283,6 +307,7 @@ model SchoolClass {
   attendanceSessions AttendanceSession[]
   applications AdmissionApplication[]
   feeStructures FeeStructure[]
+  noticeAudiences NoticeAudience[]
 
   @@unique([schoolId, name])
   @@unique([schoolId, displayOrder])
@@ -306,6 +331,7 @@ model Section {
   enrollments Enrollment[]
   attendanceSessions AttendanceSession[]
   examSheets  ExamSheet[]
+  noticeAudiences NoticeAudience[]
 
   @@unique([classId, name])
   @@index([schoolId, classId, status])
@@ -701,6 +727,74 @@ model Payment {
   @@unique([schoolId, receiptNumber])
   @@index([schoolId, invoiceId])
   @@index([invoiceId, paidAt])
+}
+
+/**
+ * Published content with a target audience, priority, and publish/expiry
+ * window. Audiences say who may read it; Notification rows say who was told
+ * and whether they have read it.
+ */
+model Notice {
+  id           String          @id @default(cuid())
+  schoolId     String
+  title        String
+  body         String
+  priority     NoticePriority  @default(NORMAL)
+  status       NoticeStatus    @default(DRAFT)
+  publishAt    DateTime?
+  expiresAt    DateTime?
+  createdById  String?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  school       School          @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  audiences    NoticeAudience[]
+  notifications Notification[]
+
+  @@index([schoolId, status, publishAt])
+  @@index([schoolId, priority])
+}
+
+/**
+ * One row per target: ALL, a role, a class, or a section. A notice may carry
+ * several — a class notice can also include its teachers' section, etc.
+ */
+model NoticeAudience {
+  id        String              @id @default(cuid())
+  schoolId  String
+  noticeId  String
+  type      NoticeAudienceType
+  role      String?
+  classId   String?
+  sectionId String?
+  createdAt DateTime            @default(now())
+  school    School              @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  notice    Notice              @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+  class     SchoolClass?        @relation(fields: [classId], references: [id], onDelete: Cascade)
+  section   Section?            @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  @@index([noticeId])
+  @@index([schoolId, type])
+}
+
+/**
+ * The in-app alert for one user: created when a notice is published to them,
+ * cleared by reading. Email/SMS/push are later channels on the same record.
+ */
+model Notification {
+  id        String    @id @default(cuid())
+  schoolId  String
+  userId    String
+  noticeId  String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  school    School    @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  notice    Notice    @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+
+  @@unique([noticeId, userId])
+  @@index([userId, readAt])
+  @@index([schoolId, userId, createdAt])
 }
 
 model AdmissionApplication {
