@@ -267,3 +267,44 @@ class and:
 Student, guardian, links, placement, and the application status commit together
 or roll back together, and the enrolment writes an `ADMISSION_ENROLLED` audit
 event.
+
+## Exams and results API
+
+Migration `20261220030000_exams_sheets_marks` adds `Exam`, `ExamSheet` (one
+per exam per section per subject — exactly the shape a teacher assignment
+covers), and `ExamMark`.
+
+### `/api/v1/exams`
+
+| Route | Permission | Purpose |
+| --- | --- | --- |
+| `GET /` | session | paginated exams; sheets are filtered to each viewer |
+| `POST /`, `PATCH /:id` | `ADMIN_EXAMS_MANAGE` | exam setup; name unique per academic year (`409`) |
+| `GET /:id`, `GET /:id/sheets` | session, scoped | a teacher only receives sheets they could mark |
+| `POST /:id/sheets` | `ADMIN_EXAMS_MANAGE` | add a section+subject sheet; the subject must be taught in that class for the exam's year |
+| `GET /sheets/:sheetId` | scoped | marks with grades, plus `pending` students not yet entered |
+| `PUT /sheets/:sheetId/marks` | `MARKS_UPDATE` + scope | enter marks — `DRAFT` only, roster only, within `0…maxMarks` |
+| `POST /sheets/:sheetId/transition` | workflow | move the sheet's status |
+
+### `/api/v1/results/children`
+
+`GET /` with `RESULT_VIEW_SELF`: a parent's published marks for their linked
+children. Only sheets whose status reached `PUBLISHED` are ever collected.
+
+### Workflow and grading
+
+`exams.scope.ts` keeps both rules pure and unit tested:
+
+- `DRAFT → SUBMITTED` (teacher or admin) `→ VERIFIED → PUBLISHED` (admin), with
+  one step back `SUBMITTED → DRAFT` for corrections. Published sheets are
+  final; each step stamps its own timestamp and writes an audit event.
+- A teacher may only submit, and only sheets where their active assignment
+  matches the sheet's section, subject, **and** academic year — anyone else
+  gets the same `404` as a missing sheet.
+- Grades derive from the mark and the sheet's own thresholds (`passMarks`
+  decides pass/fail; percentage picks the `A+…E/F` band), so a threshold change
+  cannot leave stale grades behind. Sheet summaries (entered, passed, failed,
+  average) are always recomputed from marks, never stored.
+- Marks entry replaces the sheet's rows transactionally: every student must be
+  in the section's active roster for the exam's year, appear once, and stay
+  within `0…maxMarks`.
