@@ -69,6 +69,21 @@ enum AttendanceStatus {
   EXCUSED
 }
 
+/**
+ * ENQUIRY -> APPLICATION -> DOCUMENT_REVIEW -> INTERVIEW -> APPROVED/REJECTED
+ * -> ENROLLED. ENROLLED is reached only by the enrol endpoint, which creates
+ * the student, guardians, links, and placement together.
+ */
+enum AdmissionStatus {
+  ENQUIRY
+  APPLICATION
+  DOCUMENT_REVIEW
+  INTERVIEW
+  APPROVED
+  REJECTED
+  ENROLLED
+}
+
 model School {
   id            String         @id @default(cuid())
   code          String         @unique
@@ -87,6 +102,7 @@ model School {
   enrollments   Enrollment[]
   attendanceSessions AttendanceSession[]
   attendanceRecords  AttendanceRecord[]
+  applications       AdmissionApplication[]
   auditLogs     AuditLog[]
   terms         Term[]
   classes       SchoolClass[]
@@ -193,6 +209,7 @@ model AcademicYear {
   assignments TeacherAssignment[]
   enrollments Enrollment[]
   attendanceSessions AttendanceSession[]
+  applications AdmissionApplication[]
 
   @@unique([schoolId, name])
   @@index([schoolId, isCurrent])
@@ -231,6 +248,7 @@ model SchoolClass {
   assignments  TeacherAssignment[]
   enrollments  Enrollment[]
   attendanceSessions AttendanceSession[]
+  applications AdmissionApplication[]
 
   @@unique([schoolId, name])
   @@unique([schoolId, displayOrder])
@@ -363,6 +381,7 @@ model Student {
   guardians        GuardianStudent[]
   enrollments      Enrollment[]
   attendanceRecords AttendanceRecord[]
+  admission        AdmissionApplication?
 
   @@unique([schoolId, admissionNumber])
   @@index([schoolId, status])
@@ -474,4 +493,37 @@ model AttendanceRecord {
   @@unique([sessionId, studentId])
   @@index([schoolId, studentId])
   @@index([studentId, updatedAt])
+}
+
+model AdmissionApplication {
+  id                 String            @id @default(cuid())
+  schoolId           String
+  applicationNumber  String
+  academicYearId     String
+  appliedClassId     String
+  firstName          String
+  middleName         String?
+  lastName           String
+  dateOfBirth        DateTime?
+  gender             Gender?
+  guardianFirstName  String
+  guardianLastName   String
+  guardianPhone      String
+  guardianEmail      String?
+  guardianRelationship GuardianRelationship
+  status             AdmissionStatus   @default(APPLICATION)
+  notes              String?
+  decidedAt          DateTime?
+  studentId          String?           @unique
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  school             School            @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  academicYear       AcademicYear      @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  appliedClass       SchoolClass       @relation(fields: [appliedClassId], references: [id], onDelete: Restrict)
+  student            Student?          @relation(fields: [studentId], references: [id], onDelete: Restrict)
+
+  @@unique([schoolId, applicationNumber])
+  @@index([schoolId, status])
+  @@index([schoolId, createdAt])
+  @@index([schoolId, academicYearId, status])
 }

@@ -165,9 +165,9 @@ or `INACTIVE`/`ON_LEAVE` on the teacher.
 
 The schema adds `Student`, `Guardian`, `GuardianStudent`, and `Enrollment`, with
 the migration `20261220000000_students_guardians_enrollments`. Apply it with
-`npm run prisma:migrate:deploy` and re-run `npm run prisma:seed` so the two new
-permissions (`ADMIN_STUDENT_VIEW`, `CHILDREN_VIEW_SELF`) exist before calling
-these routes.
+`npm run prisma:migrate:deploy` and re-run `npm run prisma:seed` so the new
+permissions (`ADMIN_STUDENT_VIEW`, `CHILDREN_VIEW_SELF`,
+`ADMIN_ADMISSIONS_MANAGE`) exist before calling these routes.
 
 ### `/api/v1/students`
 
@@ -235,3 +235,35 @@ Rules enforced in the service:
   roll back together, and each save writes an audit event with the summary.
 - Summaries are always calculated from records (`PRESENT` + `LATE` over total,
   one decimal) — never read from a stored percentage.
+
+## Admissions API
+
+Migration `20261220020000_admission_applications` adds `AdmissionApplication`.
+Every route needs the `ADMIN_ADMISSIONS_MANAGE` permission (admin only).
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/v1/admissions` | paginated list with `status`, `academicYearId`, and `q` (applicant, application number, guardian) |
+| `POST /api/v1/admissions` | open an enquiry or application; the number `ADM-YYYY-0001` is generated per school |
+| `GET /api/v1/admissions/:id` | one application plus its `availableTransitions` |
+| `PATCH /:id` | edit applicant, class, year, or guardian — refused once decided |
+| `POST /:id/transition` | move along the lifecycle; only forward steps are allowed |
+| `POST /:id/enrol` | approve → enrol: creates the student, guardian, links, and placement in one transaction |
+
+The lifecycle lives in `admissions.lifecycle.ts` so it can be tested directly:
+`ENQUIRY → APPLICATION → DOCUMENT_REVIEW → INTERVIEW → APPROVED | REJECTED`,
+with rejection allowed at every stage before a decision. Skipping or reversing a
+step is a `400` that lists the allowed next statuses. `ENROLLED` is reachable
+only through the enrol endpoint, which requires a section of the applied-for
+class and:
+
+- creates the `Student` using the application number as the admission number;
+- reuses an existing guardian with the same contact details instead of
+  duplicating the person, links them as primary, and links any extra guardians
+  supplied;
+- creates the `Enrollment` for the application's academic year and class;
+- sets the application to `ENROLLED` with the student id and a decision time.
+
+Student, guardian, links, placement, and the application status commit together
+or roll back together, and the enrolment writes an `ADMISSION_ENROLLED` audit
+event.

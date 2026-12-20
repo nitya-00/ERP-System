@@ -6,6 +6,7 @@ import { teachersRouter } from "../modules/teachers/teachers.routes.js";
 import { studentsRouter, childrenRouter } from "../modules/students/students.routes.js";
 import { guardiansRouter } from "../modules/guardians/guardians.routes.js";
 import { attendanceRouter } from "../modules/attendance/attendance.routes.js";
+import { admissionsRouter } from "../modules/admissions/admissions.routes.js";
 
 export const v1Router = Router();
 
@@ -20,5 +21,6 @@ v1Router.use("/students", studentsRouter);
 v1Router.use("/children", childrenRouter);
 v1Router.use("/guardians", guardiansRouter);
 v1Router.use("/attendance", attendanceRouter);
+v1Router.use("/admissions", admissionsRouter);
 
 // Domain routers mount here as their approved implementation phases begin.

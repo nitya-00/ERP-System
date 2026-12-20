@@ -48,6 +48,12 @@ describe("role permission matrix", () => {
     expect(ROLE_PERMISSIONS.PARENT).not.toContain(PERMISSIONS.TEACHER_ASSIGNMENTS_MANAGE);
   });
 
+  it("keeps admission decisions admin-only", () => {
+    expect(ROLE_PERMISSIONS.ADMIN).toContain(PERMISSIONS.ADMIN_ADMISSIONS_MANAGE);
+    expect(ROLE_PERMISSIONS.TEACHER).not.toContain(PERMISSIONS.ADMIN_ADMISSIONS_MANAGE);
+    expect(ROLE_PERMISSIONS.PARENT).not.toContain(PERMISSIONS.ADMIN_ADMISSIONS_MANAGE);
+  });
+
   it("only grants self-scoped reads to parents", () => {
     expect(ROLE_PERMISSIONS.PARENT).toEqual([
       PERMISSIONS.CHILDREN_VIEW_SELF,
