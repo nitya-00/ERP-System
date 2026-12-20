@@ -150,19 +150,17 @@ request IDs, CORS, Helmet, rate limiting, Prisma client generation, Supabase JWT
 verification, ERP users/roles/permissions, and `GET /api/v1/auth/me`.
 `GET /health` and `GET /api/v1` are available locally.
 
-The initial Prisma migration has been applied to the configured Supabase
-PostgreSQL database. It contains The New Horizon Academy and Technology Center,
-the active 2026-27 academic year, 11 classes, 16 sections, and 8 provisional
-subjects. Secrets remain only in local environment files and are not stored in
-this repository. Feature APIs now cover academic setup, teacher records with
+The database is live: all seven Prisma migrations have been applied to the
+`erp` schema of the configured Supabase database (shared with another
+application, whose tables stay untouched in `public`) and the catalogue is
+seeded — The New Horizon Academy and Technology Center, the active 2026-27
+academic year, 11 classes, 16 sections, 8 provisional subjects, and all 19
+permissions. Secrets remain only in local environment files and are not stored
+in this repository. Feature APIs cover academic setup, teacher records with
 assignments, students with guardians and enrolments, daily attendance,
 admissions, exams with published results, fees with invoices and partial
 payments, and targeted notices with an in-app notification inbox; ERP users are
-provisioned with `npm run provision`.
-
-Six migrations are generated but not yet applied — run
-`npm run prisma:migrate:deploy` and `npm run prisma:seed` in `backend/` once the
-database is reachable.
+provisioned with `npm run provision` once `SUPABASE_SERVICE_ROLE_KEY` is set.
 
 The recommended small implementation sequence is:
 
@@ -199,10 +197,10 @@ The recommended small implementation sequence is:
 
 - Frontend records are demo data, persisted locally in the browser — the
   feature APIs exist but the screens are not wired to them yet.
-- Supabase credentials remain local and are never committed. The database schema
-  and initial school catalogue are live, but ERP user accounts still need to be
-  provisioned before live sign-in is useful, and the six migrations generated
-  offline still need `npm run prisma:migrate:deploy` once the database is
-  reachable.
+- Supabase credentials remain local and are never committed. The database
+  schema and school catalogue are live in the `erp` schema, but no ERP user
+  accounts exist yet: `backend/.env` still needs this project's publishable
+  key and `SUPABASE_SERVICE_ROLE_KEY`, and `npm run provision` must run before
+  live sign-in works.
 - File storage, reporting exports, and real payment-provider integration are not
   implemented yet.

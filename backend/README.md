@@ -61,6 +61,24 @@ cp .env.example .env
 npm run dev
 ```
 
+## Database
+
+The Supabase project's `postgres` database is **shared with another
+application** whose tables live in `public`. The ERP therefore keeps all of its
+tables in a dedicated **`erp`** schema:
+
+- `DATABASE_URL` must keep `?schema=erp` — Prisma turns that into a session
+  `search_path`, which is what routes every query (and every migration's
+  unqualified DDL) into `erp` instead of `public`. Removing it would send the
+  ERP's queries at the other application's tables.
+- The Prisma schema uses the `multiSchema` preview: every model and enum is
+  tagged `@@schema("erp")`, so generated SQL is schema-qualified and safe even
+  if a connection ever comes up without the URL parameter.
+- All seven migrations have been applied and the catalogue seeded
+  (`npm run prisma:migrate:deploy && npm run prisma:seed`). The ERP's
+  `_prisma_migrations` history lives in `erp` alongside the tables; the other
+  application's history in `public` is untouched.
+
 ## Foundation and identity status
 
 Phase 1 is complete locally:
@@ -74,12 +92,12 @@ Phase 1 is complete locally:
   school tables directly.
 - `npm run build`, `npm test`, and `npm run prisma:generate` pass.
 
-The initial migration has been applied to the configured Supabase database and
-seeded the school, 2026-27 academic year, 11 classes, 16 sections, and 8
-provisional subjects. No Supabase Auth users, ERP user records, teachers, or
-teacher assignments were seeded. Configure both `backend/.env` and
-`frontend/.env` from their `.env.example` files before using the live login
-flow. Feature APIs are deliberately the next phase. Read the complete product context in
+All seven migrations are applied and the catalogue is seeded: the school,
+2026-27 academic year, 11 classes, 16 sections, 8 provisional subjects, and
+all 19 permissions. No Supabase Auth users, ERP user records, teachers, or
+teacher assignments exist yet — configure both `backend/.env` and
+`frontend/.env` (Supabase URL, publishable key, service-role key) and run
+`npm run provision` before using the live login flow. Read the complete product context in
 [`../sources/project-context.md`](../sources/project-context.md).
 
 ## Provisioning ERP users
@@ -164,10 +182,9 @@ or `INACTIVE`/`ON_LEAVE` on the teacher.
 ## Students, guardians and enrolments API
 
 The schema adds `Student`, `Guardian`, `GuardianStudent`, and `Enrollment`, with
-the migration `20261220000000_students_guardians_enrollments`. Apply it with
-`npm run prisma:migrate:deploy` and re-run `npm run prisma:seed` so the new
-permissions (`ADMIN_STUDENT_VIEW`, `CHILDREN_VIEW_SELF`,
-`ADMIN_ADMISSIONS_MANAGE`) exist before calling these routes.
+the migration `20261220000000_students_guardians_enrollments`. It is applied,
+and the permissions it needs (`ADMIN_STUDENT_VIEW`, `CHILDREN_VIEW_SELF`,
+`ADMIN_ADMISSIONS_MANAGE`) are seeded, before calling these routes.
 
 ### `/api/v1/students`
 
