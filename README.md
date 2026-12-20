@@ -187,6 +187,13 @@ The recommended small implementation sequence is:
    CSV exports (`/api/v1/reports/{students,attendance,fees,results}`,
    admin-only, formula-injection-safe, with a defaulters view) are done; file
    storage and payment providers remain).
+6. ~~Security hardening: audit, authorization tests, rate limits, privacy
+   review~~ (done: audit events and per-role authorization tests landed with
+   the feature slices; the identity surface now has its own 20/15min rate
+   limit beside the general 300/15min one, malformed JSON answers `400`
+   without echoing parser detail, and `tests/integration/security.test.ts`
+   proves no response leaks stack traces or token internals). Backups remain
+   an infrastructure task rather than a code one.
 
 ## Current limitations
 

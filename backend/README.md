@@ -407,3 +407,22 @@ instead of a JSON envelope.
 - Attendance percentages recompute from records with the same `LATE counts`
   rule as the summaries.
 - An attendance window ending before it starts is a `400`.
+
+## Security hardening
+
+- **Rate limits**: every `/api/v1` route allows 300 requests per 15 minutes,
+  and the identity surface (`/api/v1/auth`) has its own much tighter budget of
+  **20 per 15 minutes** — the general budget would still permit thousands of
+  sign-in guesses an hour. Both answer the standard draft-8 `RateLimit`
+  headers so a proxy can enforce them too.
+- **Error privacy**: the handler answers unknown failures with a fixed
+  `INTERNAL_ERROR` message and logs the real error server-side; stack traces
+  never reach a response. Malformed JSON bodies (body-parser `SyntaxError`)
+  are now a `400 VALIDATION_ERROR` instead of a `500`, and the parser's
+  message — which can echo request bytes — is never echoed back.
+- **Headers**: `helmet` on every response; CORS restricted to
+  `FRONTEND_ORIGIN`.
+- **Tests** (`tests/integration/security.test.ts`): proves the 21st identity
+  request is `429` with the expected envelope, that malformed JSON returns
+  `400` without echoing the payload, and that 404s and bad-token `401`s carry
+  no `stack` or `jwt` internals.

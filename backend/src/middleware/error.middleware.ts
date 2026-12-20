@@ -10,9 +10,16 @@ export function notFound(req: Request, res: Response) {
 export function errorHandler(error: unknown, req: Request, res: Response, _next: NextFunction) {
   const knownError = error instanceof AppError ? error : undefined;
   const validationError = error instanceof ZodError ? error : undefined;
-  const statusCode = knownError?.statusCode ?? (validationError ? 400 : 500);
-  const code = knownError?.code ?? (validationError ? "VALIDATION_ERROR" : "INTERNAL_ERROR");
-  const message = knownError?.message ?? (validationError ? "Request validation failed." : "Unexpected server error");
+  // Body-parser failures (bad JSON) carry a status but are not AppErrors;
+  // answer 400 without echoing the parser's message or any payload detail.
+  const bodyError =
+    !knownError && !validationError && typeof error === "object" && error !== null && "type" in error
+      ? (error as { status?: unknown; type?: unknown })
+      : undefined;
+  const isBodyError = bodyError !== undefined && typeof bodyError.status === "number" && bodyError.status === 400;
+  const statusCode = knownError?.statusCode ?? (validationError || isBodyError ? 400 : 500);
+  const code = knownError?.code ?? (validationError || isBodyError ? "VALIDATION_ERROR" : "INTERNAL_ERROR");
+  const message = knownError?.message ?? (validationError || isBodyError ? "Request validation failed." : "Unexpected server error");
 
   logger.error({ err: error, requestId: req.header("x-request-id"), code }, "Request failed");
   res.status(statusCode).json({
