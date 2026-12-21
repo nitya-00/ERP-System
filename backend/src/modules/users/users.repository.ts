@@ -17,6 +17,14 @@ export function findUserByAuthUserId(authUserId: string) {
   });
 }
 
+/** Minimal lookup for dev sign-in: identity fields only, no role graph. */
+export function findUserByEmail(email: string) {
+  return getPrisma().user.findFirst({
+    where: { email: { equals: email, mode: "insensitive" } },
+    select: { id: true, schoolId: true, authUserId: true, email: true, status: true },
+  });
+}
+
 export function recordSuccessfulLogin(userId: string) {
   return getPrisma().user.update({
     where: { id: userId },

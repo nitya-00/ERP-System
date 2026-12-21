@@ -64,11 +64,14 @@ describe("defaulter report", () => {
   });
 
   it("includes only overdue invoices with an outstanding balance", () => {
-    const rows = defaulters([
-      invoice({}),
-      invoice({ invoiceNumber: "INV-2", dueDate: new Date("2027-01-31T00:00:00.000Z") }),
-      invoice({ invoiceNumber: "INV-3", paid: 5000 }),
-    ]);
+    const rows = defaulters(
+      [
+        invoice({}),
+        invoice({ invoiceNumber: "INV-2", dueDate: new Date("2027-01-31T00:00:00.000Z") }),
+        invoice({ invoiceNumber: "INV-3", paid: 5000 }),
+      ],
+      now,
+    );
     expect(rows).toHaveLength(1);
     expect(rows[0].invoiceNumber).toBe("INV-1");
     expect(rows[0].daysOverdue).toBe(20);
@@ -76,21 +79,24 @@ describe("defaulter report", () => {
   });
 
   it("keeps a partially paid invoice overdue and counts its balance", () => {
-    const rows = defaulters([invoice({ paid: 1500 })]);
+    const rows = defaulters([invoice({ paid: 1500 })], now);
     expect(rows[0].balance).toBe(3500);
     expect(rows[0].daysOverdue).toBe(20);
   });
 
   it("sorts worst-first: most overdue, then largest balance", () => {
-    const rows = defaulters([
-      invoice({ invoiceNumber: "A", dueDate: new Date("2026-12-19T00:00:00.000Z"), total: 9000 }),
-      invoice({ invoiceNumber: "B", dueDate: new Date("2026-10-01T00:00:00.000Z"), total: 1000 }),
-      invoice({ invoiceNumber: "C", dueDate: new Date("2026-12-19T00:00:00.000Z"), total: 1000 }),
-    ]);
+    const rows = defaulters(
+      [
+        invoice({ invoiceNumber: "A", dueDate: new Date("2026-12-19T00:00:00.000Z"), total: 9000 }),
+        invoice({ invoiceNumber: "B", dueDate: new Date("2026-10-01T00:00:00.000Z"), total: 1000 }),
+        invoice({ invoiceNumber: "C", dueDate: new Date("2026-12-19T00:00:00.000Z"), total: 1000 }),
+      ],
+      now,
+    );
     expect(rows.map(({ invoiceNumber }) => invoiceNumber)).toEqual(["B", "A", "C"]);
   });
 
   it("never reports a due date of today as overdue", () => {
-    expect(defaulters([invoice({ dueDate: new Date("2026-12-20T00:00:00.000Z") })])).toEqual([]);
+    expect(defaulters([invoice({ dueDate: new Date("2026-12-20T00:00:00.000Z") })], now)).toEqual([]);
   });
 });

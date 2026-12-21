@@ -12,9 +12,28 @@ const schema = z.object({
   SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
   SUPABASE_JWT_ISSUER: z.string().optional(),
   SUPABASE_JWT_AUDIENCE: z.string().default("authenticated"),
+  /**
+   * Local development sign-in (role-based demo login without Supabase keys).
+   * Opt-in with ALLOW_DEV_LOGIN=true and hard-refused when NODE_ENV=production.
+   */
+  ALLOW_DEV_LOGIN: z.string().optional(),
+  /** Shared password for dev sign-in; required while dev login is enabled. */
+  DEV_LOGIN_PASSWORD: z.string().min(8).optional(),
+  /** HS256 secret for locally issued dev tokens; minimum 32 characters. */
+  DEV_LOGIN_SECRET: z.string().min(32).optional(),
 });
 
 export const env = schema.parse(process.env);
+
+/**
+ * Whether the dev sign-in endpoint accepts requests. Read from `process.env`
+ * at call time (not the parsed snapshot) so the flag can be toggled per
+ * environment — and asserted both ways in tests — without a code change.
+ * Production never enables it, whatever the flag says.
+ */
+export function devLoginEnabled(): boolean {
+  return process.env.ALLOW_DEV_LOGIN === "true" && env.NODE_ENV !== "production";
+}
 
 /** Database access is intentionally optional until the migration phase is run. */
 export function requireDatabaseUrl() {

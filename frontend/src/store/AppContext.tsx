@@ -30,13 +30,15 @@ import {
   type Role,
   type Student,
 } from "../data/db";
-import { getCurrentIdentity, type ApiIdentity } from "../api/auth";
+import { devSignIn, getCurrentIdentity, type ApiIdentity } from "../api/auth";
 import { getSupabaseClient, isAuthConfigured } from "../lib/supabase";
 
 /* ---------------------------------------------------------
    Storage helpers
 --------------------------------------------------------- */
 const KEY = "school-erp-v3";
+/** Where the locally issued dev token lives between page loads. */
+const DEV_TOKEN_KEY = "school-erp-dev-token";
 
 type Persisted = {
   role: Role | null;
@@ -80,7 +82,7 @@ export type Toast = { id: number; text: string };
 
 type Ctx = {
   role: Role | null;
-  authStatus: "loading" | "authenticated" | "unauthenticated" | "configuration-required";
+  authStatus: "loading" | "authenticated" | "unauthenticated";
   authError: string | null;
   identity: ApiIdentity | null;
   signIn: (email: string, password: string) => Promise<void>;
@@ -135,7 +137,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [auth, setAuth] = useState<AuthState>(() => isAuthConfigured
     ? { status: "loading", role: null, identity: null, error: null }
-    : { status: "configuration-required", role: null, identity: null, error: "Authentication has not been configured yet." });
+    : { status: "unauthenticated", role: null, identity: null, error: null });
 
   useEffect(() => {
     try {
@@ -159,16 +161,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!isAuthConfigured) return;
-    const supabase = getSupabaseClient();
-    supabase.auth.getSession().then(({ data, error }) => {
-      if (error || !data.session) {
-        setAuth({ status: "unauthenticated", role: null, identity: null, error: error?.message ?? null });
-        return;
-      }
-      loadIdentity(data.session.access_token).catch((identityError: unknown) => {
-        setAuth({ status: "unauthenticated", role: null, identity: null, error: identityError instanceof Error ? identityError.message : "Unable to load your ERP account." });
+    if (isAuthConfigured) {
+      const supabase = getSupabaseClient();
+      supabase.auth.getSession().then(({ data, error }) => {
+        if (error || !data.session) {
+          setAuth({ status: "unauthenticated", role: null, identity: null, error: error?.message ?? null });
+          return;
+        }
+        loadIdentity(data.session.access_token).catch((identityError: unknown) => {
+          setAuth({ status: "unauthenticated", role: null, identity: null, error: identityError instanceof Error ? identityError.message : "Unable to load your ERP account." });
+        });
       });
+      return;
+    }
+    // Dev mode: restore the locally issued token, or start signed out.
+    const token = localStorage.getItem(DEV_TOKEN_KEY);
+    if (!token) return;
+    loadIdentity(token).catch((identityError: unknown) => {
+      localStorage.removeItem(DEV_TOKEN_KEY);
+      setAuth({ status: "unauthenticated", role: null, identity: null, error: identityError instanceof Error ? identityError.message : "Your session expired. Please sign in again." });
     });
   }, [loadIdentity]);
 
@@ -187,14 +198,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
       authError: auth.error,
       identity: auth.identity,
       signIn: async (email, password) => {
-        const supabase = getSupabaseClient();
-        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-        if (error || !data.session) throw new Error(error?.message ?? "Unable to sign in.");
-        await loadIdentity(data.session.access_token);
+        if (isAuthConfigured) {
+          const supabase = getSupabaseClient();
+          const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+          if (error || !data.session) throw new Error(error?.message ?? "Unable to sign in.");
+          await loadIdentity(data.session.access_token);
+          return;
+        }
+        // Dev mode: the backend validates the shared password and issues the
+        // token; /auth/me then loads the real account and role as usual.
+        const accessToken = await devSignIn(email, password);
+        localStorage.setItem(DEV_TOKEN_KEY, accessToken);
+        try {
+          await loadIdentity(accessToken);
+        } catch (identityError) {
+          localStorage.removeItem(DEV_TOKEN_KEY);
+          throw identityError;
+        }
       },
       logout: async () => {
         if (isAuthConfigured) await getSupabaseClient().auth.signOut();
-        setAuth({ status: isAuthConfigured ? "unauthenticated" : "configuration-required", role: null, identity: null, error: null });
+        else localStorage.removeItem(DEV_TOKEN_KEY);
+        setAuth({ status: "unauthenticated", role: null, identity: null, error: null });
       },
 
       students: state.students,

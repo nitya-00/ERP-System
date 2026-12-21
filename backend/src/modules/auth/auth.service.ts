@@ -1,13 +1,17 @@
-import { createRemoteJWKSet, jwtVerify } from "jose";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { SignJWT, createRemoteJWKSet, jwtVerify } from "jose";
 import { AppError } from "../../common/errors/app-error.js";
 import type { AuthenticatedUser } from "../../common/types/auth.js";
 import { ROLES, type Role } from "../../common/constants/roles.js";
-import { env } from "../../config/env.js";
-import { recordSuccessfulLogin, findUserByAuthUserId } from "../users/users.repository.js";
+import { devLoginEnabled, env } from "../../config/env.js";
+import { recordSuccessfulLogin, findUserByAuthUserId, findUserByEmail } from "../users/users.repository.js";
 import { recordAuditEvent } from "../audit/audit.service.js";
 
 type VerifiedToken = { authUserId: string; email?: string };
 let jwks: ReturnType<typeof createRemoteJWKSet> | undefined;
+
+const DEV_ISSUER = "school-erp-dev";
+const DEV_TOKEN_TTL = "8h";
 
 function configuredIssuer() {
   if (!env.SUPABASE_JWT_ISSUER) {
@@ -16,7 +20,39 @@ function configuredIssuer() {
   return env.SUPABASE_JWT_ISSUER.replace(/\/$/, "");
 }
 
+function devSecret(): Uint8Array | undefined {
+  const secret = process.env.DEV_LOGIN_SECRET;
+  return secret && secret.length >= 32 ? new TextEncoder().encode(secret) : undefined;
+}
+
+/** Dev sign-in is only real when enabled, non-production, and fully configured. */
+function devLoginConfigured(): boolean {
+  return devLoginEnabled() && Boolean(devSecret()) && Boolean(process.env.DEV_LOGIN_PASSWORD);
+}
+
+function digest(value: string): Buffer {
+  return createHash("sha256").update(value).digest();
+}
+
 export async function verifyAccessToken(token: string): Promise<VerifiedToken> {
+  // Locally issued dev tokens are HS256 with their own issuer; Supabase tokens
+  // are ES256 and fall straight through to the JWKS path below.
+  const secret = devLoginConfigured() ? devSecret() : undefined;
+  if (secret) {
+    try {
+      const { payload } = await jwtVerify(token, secret, {
+        algorithms: ["HS256"],
+        issuer: DEV_ISSUER,
+        audience: env.SUPABASE_JWT_AUDIENCE,
+      });
+      if (payload.sub) {
+        return { authUserId: payload.sub, email: typeof payload.email === "string" ? payload.email : undefined };
+      }
+    } catch {
+      /* not a dev token — try the Supabase path */
+    }
+  }
+
   const issuer = configuredIssuer();
   jwks ??= createRemoteJWKSet(new URL(`${issuer}/.well-known/jwks.json`));
   let payload: Awaited<ReturnType<typeof jwtVerify>>["payload"];
@@ -71,4 +107,50 @@ export async function resolveAuthenticatedUser(token: string): Promise<Authentic
     roles,
     permissions,
   };
+}
+
+/**
+ * Local development sign-in: verifies the shared dev password with a
+ * constant-time comparison of fixed-length digests, then issues a short-lived
+ * HS256 token shaped like a Supabase one (same audience, subject = the ERP
+ * user's authUserId) so `/auth/me` and every downstream scope check work
+ * exactly as they do with real sign-in. Refused when dev login is not
+ * enabled — the route answers 404 as if it does not exist.
+ */
+export async function devSignIn(email: string, password: string): Promise<{ accessToken: string }> {
+  const secret = devLoginConfigured() ? devSecret() : undefined;
+  if (!secret) {
+    throw new AppError("NOT_FOUND", "Route not found: POST /api/v1/auth/dev-login", 404);
+  }
+
+  // Password first, in constant time — the account lookup only runs once the
+  // shared secret matches, and every failure answers with the same message.
+  const expected = process.env.DEV_LOGIN_PASSWORD!;
+  if (!timingSafeEqual(digest(password), digest(expected))) {
+    throw new AppError("INVALID_CREDENTIALS", "Email or password is incorrect.", 401);
+  }
+
+  const user = await findUserByEmail(email.trim());
+  if (!user || user.status !== "ACTIVE") {
+    throw new AppError("INVALID_CREDENTIALS", "Email or password is incorrect.", 401);
+  }
+
+  const accessToken = await new SignJWT({ email: user.email })
+    .setProtectedHeader({ alg: "HS256" })
+    .setSubject(user.authUserId)
+    .setIssuer(DEV_ISSUER)
+    .setAudience(env.SUPABASE_JWT_AUDIENCE)
+    .setIssuedAt()
+    .setExpirationTime(DEV_TOKEN_TTL)
+    .sign(secret);
+
+  await recordAuditEvent({
+    schoolId: user.schoolId,
+    actorId: user.id,
+    action: "AUTH_DEV_LOGIN",
+    entityType: "USER",
+    entityId: user.id,
+  });
+
+  return { accessToken };
 }

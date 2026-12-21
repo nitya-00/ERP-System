@@ -1,16 +1,34 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useApp } from "../store/AppContext";
-import { schoolStats } from "../data/db";
+import { demoUsers, schoolStats, type Role } from "../data/db";
+import { isDevAuth } from "../lib/supabase";
 import { Icon, Logo } from "../components/ui";
 
+/** Shared password of the three local demo accounts (see backend DEV_LOGIN_PASSWORD). */
+const DEV_PASSWORD = "school-dev-2026";
+
+const PORTALS: { role: Role; icon: string; label: string }[] = [
+  { role: "admin", icon: "🏫", label: "Admin" },
+  { role: "teacher", icon: "📚", label: "Teacher" },
+  { role: "parent", icon: "👨‍👩‍👧", label: "Parent" },
+];
+
 export default function Login() {
-  const { signIn, authStatus, authError } = useApp();
+  const { signIn, authError } = useApp();
   const nav = useNavigate();
-  const [email, setEmail] = useState("");
-  const [pw, setPw] = useState("");
+  const [portal, setPortal] = useState<Role>("admin");
+  const [email, setEmail] = useState(isDevAuth ? demoUsers.admin.email : "");
+  const [pw, setPw] = useState(isDevAuth ? DEV_PASSWORD : "");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+
+  const choosePortal = (next: Role) => {
+    setPortal(next);
+    // In dev mode each portal maps to its seeded account, so switching the
+    // card switches who you sign in as. The server still decides the role.
+    if (isDevAuth) setEmail(demoUsers[next].email);
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,7 +87,7 @@ export default function Login() {
             <span className="n">👥</span>
             <div>
               <div className="t">Role-based portals</div>
-              <div className="d">Admin · Teacher · Parent · Student — each with its own dashboard.</div>
+              <div className="d">Admin · Teacher · Parent — each with its own dashboard.</div>
             </div>
           </div>
         </div>
@@ -78,7 +96,43 @@ export default function Login() {
       <section className="login-side">
         <form className="login-box" onSubmit={submit}>
           <h1>Welcome back</h1>
-          <p className="sub">Sign in with the account provided by your school.</p>
+          <p className="sub">
+            {isDevAuth ? "Choose your portal and sign in." : "Sign in with the account provided by your school."}
+          </p>
+
+          <div className="field">
+            <span className="label" id="portal-label">Portal</span>
+            <div role="group" aria-labelledby="portal-label" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
+              {PORTALS.map(({ role, icon, label }) => {
+                const active = portal === role;
+                return (
+                  <button
+                    key={role}
+                    type="button"
+                    onClick={() => choosePortal(role)}
+                    aria-pressed={active}
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      gap: 4,
+                      padding: "10px 6px",
+                      borderRadius: 10,
+                      cursor: "pointer",
+                      border: active ? "1.5px solid var(--primary)" : "1.5px solid var(--border)",
+                      background: active ? "rgba(79, 70, 229, 0.07)" : "#fff",
+                      color: active ? "var(--primary)" : "var(--text-2)",
+                      fontWeight: 700,
+                      fontSize: 13,
+                    }}
+                  >
+                    <span style={{ fontSize: 18, lineHeight: 1 }}>{icon}</span>
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           <div className="field">
             <label className="label" htmlFor="email">Email address</label>
@@ -110,21 +164,28 @@ export default function Login() {
             )}
           </div>
 
-          {(err || authError || authStatus === "configuration-required") && (
+          {authError && (
             <div className="hint" style={{ color: "var(--danger)", fontWeight: 600, margin: "4px 0 16px" }}>
-              ⚠ {err || authError || "Authentication setup is required."}
+              ⚠ {authError}
             </div>
           )}
 
-          <button className="btn btn-primary btn-lg btn-block" disabled={busy || authStatus === "configuration-required"}>
+          <button className="btn btn-primary btn-lg btn-block" disabled={busy}>
             {busy ? "Signing in…" : "Sign in"}
             {!busy && <Icon name="arrow" size={16} />}
           </button>
 
           <div className="demo-box">
-            <div className="t">Secure school account</div>
+            <div className="t">{isDevAuth ? "Local development sign-in" : "Secure school account"}</div>
             <div className="hint" style={{ marginTop: 8 }}>
-              Your portal is assigned by the school. The server verifies your account and role after sign-in.
+              {isDevAuth ? (
+                <>
+                  Three demo portals share the password <b>{DEV_PASSWORD}</b> — pick a portal above and
+                  sign in. The server checks your account and decides what each role can see.
+                </>
+              ) : (
+                "Your portal is assigned by the school. The server verifies your account and role after sign-in."
+              )}
             </div>
           </div>
         </form>
