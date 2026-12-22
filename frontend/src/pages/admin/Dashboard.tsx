@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { useApp } from "../../store/AppContext";
 import { fmtDateTime, inr, strength, todayLong, type Payment } from "../../data/db";
 import { Badge, Card, Empty, Icon, Money, PageHead, Person, PrivacyProvider, PrivacyToggle, Stat, Bars, statusTone } from "../../components/ui";
+import FinanceGate from "../../components/FinanceGate";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -35,7 +36,7 @@ function monthsWithFees(rows: Payment[]): number {
 }
 
 export default function AdminDashboard() {
-  const { students, payments, notices, classes, teachers, school } = useApp();
+  const { students, payments, notices, classes, teachers, school, financeLocked } = useApp();
 
   const active = students.filter((s) => s.status === "Active").length;
   const paid = payments.reduce((a, p) => a + (p.paid ?? (p.status === "Paid" ? p.amount : 0)), 0);
@@ -88,48 +89,54 @@ export default function AdminDashboard() {
           foot={`${onDuty} of ${teachers.length} on duty`}
           trend={dutyPct >= 90 ? "up" : "down"}
         />
-        <Stat
-          label="Fees Collected"
-          value={inr(paid)}
-          icon="wallet"
-          tone="bg-info"
-          foot={`${rate}% of billed amount`}
-          trend="up"
-          secret
-        />
+        {financeLocked ? (
+          <Stat label="Fees Collected" value="Locked" icon="wallet" tone="bg-info" foot="Finance vault closed" />
+        ) : (
+          <Stat
+            label="Fees Collected"
+            value={inr(paid)}
+            icon="wallet"
+            tone="bg-info"
+            foot={`${rate}% of billed amount`}
+            trend="up"
+            secret
+          />
+        )}
       </div>
 
       <div className="grid g-23 mt">
-        <Card
-          title="Fee Collection — this session"
-          sub="Money received per month, last 6 months"
-          right={
-            <div className="flex" style={{ gap: 8 }}>
-              <PrivacyToggle label={false} />
-              <Link to="/admin/fees" className="btn btn-outline btn-sm">Open Fees</Link>
+        <FinanceGate>
+          <Card
+            title="Fee Collection — this session"
+            sub="Money received per month, last 6 months"
+            right={
+              <div className="flex" style={{ gap: 8 }}>
+                <PrivacyToggle label={false} />
+                <Link to="/admin/fees" className="btn btn-outline btn-sm">Open Fees</Link>
+              </div>
+            }
+          >
+            {hasFeeTrend ? (
+              <Bars data={monthlyCollection(payments)} />
+            ) : (
+              <div className="muted small">No fee data yet</div>
+            )}
+            <div className="flex flex-wrap mt">
+              <div className="grow">
+                <div className="small muted">Total collected</div>
+                <div className="strong" style={{ fontSize: 20 }}><Money n={paid} /></div>
+              </div>
+              <div className="grow">
+                <div className="small muted">Outstanding</div>
+                <div className="strong" style={{ fontSize: 20, color: "var(--danger)" }}><Money n={due} /></div>
+              </div>
+              <div className="grow">
+                <div className="small muted">Collection rate</div>
+                <div className="strong" style={{ fontSize: 20, color: "var(--success)" }}>{rate}%</div>
+              </div>
             </div>
-          }
-        >
-          {hasFeeTrend ? (
-            <Bars data={monthlyCollection(payments)} />
-          ) : (
-            <div className="muted small">No fee data yet</div>
-          )}
-          <div className="flex flex-wrap mt">
-            <div className="grow">
-              <div className="small muted">Total collected</div>
-              <div className="strong" style={{ fontSize: 20 }}><Money n={paid} /></div>
-            </div>
-            <div className="grow">
-              <div className="small muted">Outstanding</div>
-              <div className="strong" style={{ fontSize: 20, color: "var(--danger)" }}><Money n={due} /></div>
-            </div>
-            <div className="grow">
-              <div className="small muted">Collection rate</div>
-              <div className="strong" style={{ fontSize: 20, color: "var(--success)" }}>{rate}%</div>
-            </div>
-          </div>
-        </Card>
+          </Card>
+        </FinanceGate>
 
         <Card
           title="Latest Notices"

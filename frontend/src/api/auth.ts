@@ -4,6 +4,7 @@ export type ApiIdentity = {
   authUserId: string;
   email: string;
   displayName: string | null;
+  phone: string | null;
   roles: string[];
   permissions: string[];
 };

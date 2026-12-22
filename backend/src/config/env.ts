@@ -21,6 +21,12 @@ const schema = z.object({
   DEV_LOGIN_PASSWORD: z.string().min(8).optional(),
   /** HS256 secret for locally issued dev tokens; minimum 32 characters. */
   DEV_LOGIN_SECRET: z.string().min(32).optional(),
+  /**
+   * Finance vault: money figures (fee totals, dues, receipts) are refused
+   * without a vault token minted by POST /auth/vault with this password.
+   * Read at call time so tests can assert both configured and not.
+   */
+  VAULT_PASSWORD: z.string().min(8).optional(),
 });
 
 export const env = schema.parse(process.env);

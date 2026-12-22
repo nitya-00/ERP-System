@@ -24,7 +24,7 @@ import {
   type Teacher,
 } from "../data/db";
 import { devSignIn, getCurrentIdentity, type ApiIdentity } from "../api/auth";
-import { apiGet, apiPatch, apiPost, apiPut, setAccessToken } from "../api/client";
+import { ApiError, apiGet, apiPatch, apiPost, apiPut, setAccessToken, setVaultToken } from "../api/client";
 import {
   applicationTransition,
   audiencesFromCompose,
@@ -173,6 +173,14 @@ type Ctx = {
   apps: Application[];
   children: Student[];
 
+  /**
+   * Finance vault: admin money figures (totals, dues, receipts) are refused
+   * by the server until POST /auth/vault accepts the vault password.
+   */
+  financeLocked: boolean;
+  unlockVault: (password: string) => Promise<string | null>;
+  updateProfile: (patch: { displayName?: string; phone?: string }) => Promise<string | null>;
+
   publishNotice: (n: Omit<Notice, "id" | "date" | "author" | "authorRole">) => Promise<void>;
   toggleNotifRead: (id: string) => Promise<void>;
   markAllNotifsRead: () => Promise<void>;
@@ -209,6 +217,8 @@ function portalRole(identity: ApiIdentity): Role {
 export function AppProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<DataState>(emptyData);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  /** true while the admin's finance-vault password has not been entered */
+  const [financeLocked, setFinanceLocked] = useState(false);
   const [auth, setAuth] = useState<AuthState>({
     // Start in "loading" in both modes: a deep-link reload must stay on its
     // URL while the stored token is being restored, not bounce through /login.
@@ -257,8 +267,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (can("TEACHERS_MANAGE")) base.push(apiGet("/teachers").then((d) => ["teachers", d] as [string, unknown]));
         if (can("ADMIN_ADMISSIONS_MANAGE")) base.push(apiGet("/admissions?limit=100").then((d) => ["apps", d] as [string, unknown]));
         if (can("ADMIN_FEES_MANAGE")) {
-          base.push(apiGet("/fees/invoices?limit=100").then((d) => ["payments", d] as [string, unknown]));
-          base.push(apiGet("/fees/structures?limit=100").then((d) => ["structures", d] as [string, unknown]));
+          // The finance vault may be closed: carry the lock state instead of
+          // failing the whole refresh — every other list still loads.
+          const feeFetch = (path: string, key: string) =>
+            apiGet(path)
+              .then((d) => [key, d] as [string, unknown])
+              .catch((error: unknown) => {
+                if (error instanceof ApiError && error.code === "VAULT_REQUIRED") {
+                  return ["vaultLocked", true] as [string, unknown];
+                }
+                throw error;
+              });
+          base.push(feeFetch("/fees/invoices?limit=100", "payments"));
+          base.push(feeFetch("/fees/structures?limit=100", "structures"));
         }
         base.push(apiGet("/attendance/sessions?limit=100").then((d) => ["sessions", d] as [string, unknown]));
         base.push(apiGet("/exams?limit=100").then((d) => ["exams", d] as [string, unknown]));
@@ -275,6 +296,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       const [setup, results] = await Promise.all([setupPromise, Promise.all(base)]);
       const bag = new Map<string, unknown>(results);
+      // admin: fee fetches answered VAULT_REQUIRED → money stays behind the lock
+      setFinanceLocked(bag.get("vaultLocked") === true);
       const currentYear =
         setup.academicYears.find((y) => y.isCurrent && y.status === "ACTIVE") ??
         setup.academicYears[0];
@@ -692,6 +715,37 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [data.apiClasses, data.currentYearId, data.subjects, data.teachers, toast]);
 
+  /* ------------------------- finance vault + profile ------------------------- */
+
+  /** Exchanges the shared vault password for a token; returns an error message (null = ok). */
+  const unlockVault = useCallback(async (password: string): Promise<string | null> => {
+    try {
+      const session = await apiPost<{ vaultToken: string; expiresAt: string }>("/auth/vault", { password });
+      setVaultToken(session.vaultToken);
+      setFinanceLocked(false);
+      await refresh();
+      return null;
+    } catch (error) {
+      return error instanceof Error ? error.message : "Unable to unlock the finance vault.";
+    }
+  }, [refresh]);
+
+  /** Maintain your own profile (display name + phone). Returns an error message (null = ok). */
+  const updateProfile = useCallback(async (patch: { displayName?: string; phone?: string }): Promise<string | null> => {
+    try {
+      const updated = await apiPatch<{ displayName: string | null; phone: string | null }>("/auth/me", patch);
+      setAuth((a) =>
+        a.identity
+          ? { ...a, identity: { ...a.identity, displayName: updated.displayName, phone: updated.phone } }
+          : a,
+      );
+      toast("Profile updated");
+      return null;
+    } catch (error) {
+      return error instanceof Error ? error.message : "Unable to update profile.";
+    }
+  }, [toast]);
+
   /* ------------------------- value ------------------------- */
 
   const value = useMemo<Ctx>(() => {
@@ -726,6 +780,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         else localStorage.removeItem(DEV_TOKEN_KEY);
         setAccessToken(null);
         loadingFor.current = null;
+        setFinanceLocked(false);
         setData(emptyData());
         setAuth({ status: "unauthenticated", role: null, identity: null, error: null });
       },
@@ -750,6 +805,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       apps: data.apps,
       children: data.children,
 
+      financeLocked,
+      unlockVault,
+      updateProfile,
+
       publishNotice,
       toggleNotifRead,
       markAllNotifsRead,
@@ -768,7 +827,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
     };
   }, [
-    auth, data, refresh, toasts, toast, loadIdentity,
+    auth, data, refresh, toasts, toast, loadIdentity, financeLocked, unlockVault, updateProfile,
     publishNotice, toggleNotifRead, markAllNotifsRead, saveAttendance,
     saveMarks, addStudent, decideApplication, addPayment, assignClassTeacher,
   ]);

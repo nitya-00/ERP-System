@@ -11,10 +11,19 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:4000/api
 const DEV_TOKEN_KEY = "school-erp-dev-token";
 
 let accessToken: string | null = null;
+/** finance-vault session — memory only, cleared with the access token */
+let vaultToken: string | null = null;
 
 /** AppContext calls this after every sign-in / session restore. */
 export function setAccessToken(token: string | null) {
   accessToken = token;
+  // A dead session can't hold a vault open.
+  if (!token) vaultToken = null;
+}
+
+/** AppContext calls this after POST /auth/vault succeeds (or on lock). */
+export function setVaultToken(token: string | null) {
+  vaultToken = token;
 }
 
 async function resolveToken(): Promise<string | null> {
@@ -61,6 +70,7 @@ export async function apiRequest<T>(
     method: init.method ?? "GET",
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(vaultToken ? { "x-vault-token": vaultToken } : {}),
       ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
     },
     body: init.body !== undefined ? JSON.stringify(init.body) : undefined,

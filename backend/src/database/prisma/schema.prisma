@@ -191,6 +191,8 @@ model User {
   authUserId  String
   email       String
   displayName String?
+  /** optional contact detail an admin maintains from Settings */
+  phone       String?
   status      UserStatus  @default(INVITED)
   lastLoginAt DateTime?
   createdAt   DateTime    @default(now())

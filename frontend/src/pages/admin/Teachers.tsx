@@ -82,9 +82,6 @@ export default function TeachersClasses() {
                 <a className="btn btn-outline btn-sm grow" href={`mailto:${x.email}`}>
                   <Icon name="mail" size={14} /> Email
                 </a>
-                <a className="btn btn-outline btn-sm grow" href={`tel:${x.phone}`}>
-                  <Icon name="phone" size={14} /> Call
-                </a>
                 <button className="btn btn-soft btn-sm grow" onClick={() => setOpen(x.id)}>Profile</button>
               </div>
             </div>

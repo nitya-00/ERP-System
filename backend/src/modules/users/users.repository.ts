@@ -31,3 +31,15 @@ export function recordSuccessfulLogin(userId: string) {
     data: { lastLoginAt: new Date() },
   });
 }
+
+/** Profile fields a user may maintain about themselves. */
+export function updateUserProfile(
+  userId: string,
+  data: { displayName?: string; phone?: string | null },
+) {
+  return getPrisma().user.update({
+    where: { id: userId },
+    data,
+    select: { displayName: true, phone: true },
+  });
+}

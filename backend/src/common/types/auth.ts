@@ -6,6 +6,7 @@ export type AuthenticatedUser = {
   authUserId: string;
   email: string;
   displayName: string | null;
+  phone: string | null;
   roles: Role[];
   permissions: string[];
 };

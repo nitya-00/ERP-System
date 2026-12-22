@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useApp } from "../../store/AppContext";
 import { inr, todayISO, type Payment } from "../../data/db";
 import { Bars, Badge, Card, Donut, Empty, Icon, PageHead, PrivacyProvider, PrivacyToggle, Stat } from "../../components/ui";
+import FinanceGate from "../../components/FinanceGate";
 
 const reports = [
   { id: "attendance", icon: "✅", title: "Attendance Report", desc: "Daily, monthly and class-wise attendance with defaulters list." },
@@ -257,7 +258,7 @@ export default function Reports() {
       )}
 
       {active === "fees" && (
-        <>
+        <FinanceGate title="Fee report is locked">
           <div className="grid g-4 mt">
             <Stat label="Collected" value={inr(collected)} icon="wallet" tone="bg-success" foot={`Session ${school.session}`} trend="up" secret />
             <Stat label="Outstanding" value={inr(dues)} icon="clock" tone="bg-warning" foot="Across all classes" secret />
@@ -287,7 +288,7 @@ export default function Reports() {
               )}
             </Card>
           </div>
-        </>
+        </FinanceGate>
       )}
 
       {active === "students" && (

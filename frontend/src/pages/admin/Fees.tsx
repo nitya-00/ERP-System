@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useApp } from "../../store/AppContext";
 import { fmtDate, inr, type Payment } from "../../data/db";
 import { Badge, Card, Empty, Icon, Modal, Money, PageHead, Person, PrivacyProvider, PrivacyToggle, Stat, statusTone } from "../../components/ui";
+import FinanceGate from "../../components/FinanceGate";
 
 const tabs = ["Overview", "Fee Structure", "Payments", "Pending"] as const;
 
@@ -13,7 +14,7 @@ const received = (p: Payment) => p.paid ?? (p.status === "Paid" ? p.amount : 0);
 const outstanding = (p: Payment) => p.balance ?? (p.status !== "Paid" ? p.amount : 0);
 
 export default function Fees() {
-  const { payments, students: liveStudents, addPayment, feeStructures, school } = useApp();
+  const { payments, students: liveStudents, addPayment, feeStructures, school, financeLocked } = useApp();
   const [tab, setTab] = useState<(typeof tabs)[number]>("Overview");
   const [q, setQ] = useState("");
   const [receipt, setReceipt] = useState<string | null>(null);
@@ -71,17 +72,20 @@ export default function Fees() {
         title="Fees"
         desc="Fee structure, collections, pending dues and downloadable receipts."
         actions={
-          <>
-            <button className="btn btn-outline" onClick={() => window.print()}>
-              <Icon name="download" size={16} /> Download report
-            </button>
-            <button className="btn btn-primary" onClick={() => setPayOpen(true)}>
-              <Icon name="money" size={16} /> Record payment
-            </button>
-          </>
+          financeLocked ? undefined : (
+            <>
+              <button className="btn btn-outline" onClick={() => window.print()}>
+                <Icon name="download" size={16} /> Download report
+              </button>
+              <button className="btn btn-primary" onClick={() => setPayOpen(true)}>
+                <Icon name="money" size={16} /> Record payment
+              </button>
+            </>
+          )
         }
       />
 
+      <FinanceGate title="Fees are locked">
       <div className="grid g-4">
         <Stat label="Total Collected" value={inr(collected)} icon="wallet" tone="bg-success" foot={`${rate}% of billed amount`} trend="up" secret />
         <Stat label="Pending" value={inr(pending)} icon="clock" tone="bg-warning" foot={`${payments.filter((p) => p.status === "Pending").length} invoices due`} secret />
@@ -251,6 +255,7 @@ export default function Fees() {
 
       {rcpt && <ReceiptModal p={rcpt} onClose={() => setReceipt(null)} />}
       {payOpen && <RecordPayment invoices={payments} onClose={() => setPayOpen(false)} onDone={addPayment} />}
+      </FinanceGate>
     </PrivacyProvider>
   );
 }

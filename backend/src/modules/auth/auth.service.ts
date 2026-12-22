@@ -1,11 +1,13 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import type { Request } from "express";
 import { SignJWT, createRemoteJWKSet, jwtVerify } from "jose";
 import { AppError } from "../../common/errors/app-error.js";
 import type { AuthenticatedUser } from "../../common/types/auth.js";
 import { ROLES, type Role } from "../../common/constants/roles.js";
 import { devLoginEnabled, env } from "../../config/env.js";
-import { recordSuccessfulLogin, findUserByAuthUserId, findUserByEmail } from "../users/users.repository.js";
+import { recordSuccessfulLogin, findUserByAuthUserId, findUserByEmail, updateUserProfile } from "../users/users.repository.js";
 import { recordAuditEvent } from "../audit/audit.service.js";
+import type { UpdateProfileInput } from "./auth.schema.js";
 
 type VerifiedToken = { authUserId: string; email?: string };
 let jwks: ReturnType<typeof createRemoteJWKSet> | undefined;
@@ -104,9 +106,37 @@ export async function resolveAuthenticatedUser(token: string): Promise<Authentic
     authUserId: user.authUserId,
     email: user.email,
     displayName: user.displayName,
+    phone: user.phone ?? null,
     roles,
     permissions,
   };
+}
+
+/**
+ * A signed-in user maintains their own profile (display name + phone).
+ * Sensitive change: every update lands in the audit trail with the actor.
+ */
+export async function updateOwnProfile(
+  user: AuthenticatedUser,
+  input: UpdateProfileInput,
+  request: Request,
+): Promise<{ displayName: string | null; phone: string | null }> {
+  const updated = await updateUserProfile(user.id, {
+    ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
+    ...(input.phone !== undefined ? { phone: input.phone } : {}),
+  });
+
+  await recordAuditEvent({
+    schoolId: user.schoolId,
+    actorId: user.id,
+    action: "USER_PROFILE_UPDATED",
+    entityType: "USER",
+    entityId: user.id,
+    newValue: { displayName: updated.displayName, phone: updated.phone },
+    request,
+  });
+
+  return updated;
 }
 
 /**

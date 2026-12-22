@@ -39,6 +39,10 @@ export const NAV: Record<string, { label: string; items: NavItem[] }[]> = {
         { to: "/admin/notifications", label: "Notifications", icon: "bell" },
       ],
     },
+    {
+      label: "Account",
+      items: [{ to: "/admin/settings", label: "Settings", icon: "gear" }],
+    },
   ],
   teacher: [
     {
