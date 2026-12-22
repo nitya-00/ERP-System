@@ -25,6 +25,10 @@ export async function getTeacher(req: Request, res: Response) {
   return success(res, await teachers.readTeacher(actor(req), idParamSchema.parse(req.params).id));
 }
 
+export async function getMe(req: Request, res: Response) {
+  return success(res, await teachers.readMyTeacher(actor(req)));
+}
+
 export async function postTeacher(req: Request, res: Response) {
   return success(res, await teachers.createTeacher(actor(req), createTeacherSchema.parse(req.body), req), 201);
 }

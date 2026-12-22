@@ -1,13 +1,13 @@
 import { Link } from "react-router-dom";
 import { useApp } from "../../store/AppContext";
-import { me, useTeacher } from "../../store/TeacherContext";
+import { useTeacher } from "../../store/TeacherContext";
 import { classLabel, todayLong } from "../../data/db";
 import { Badge, Card, Empty, Icon, PageHead } from "../../components/ui";
 import { PERIODS, WEEK, rosterOf, todayWeekdayIndex } from "./shared";
 
 export default function TeacherTimetable() {
   const { students } = useApp();
-  const { classes: myClasses } = useTeacher();
+  const { me, classes: myClasses } = useTeacher();
 
   const idx = todayWeekdayIndex();
   const list = myClasses.flatMap((c) => rosterOf(students, c));
@@ -18,7 +18,7 @@ export default function TeacherTimetable() {
     <>
       <PageHead
         title="Timetable"
-        desc={`${me.name} · ${me.subject} · ${todayLong()}`}
+        desc={me ? `${me.name} · ${me.subject} · ${todayLong()}` : todayLong()}
         actions={
           <>
             <Link to="/teacher/attendance" className="btn btn-outline">
@@ -97,7 +97,7 @@ export default function TeacherTimetable() {
         <Card title="Week at a glance">
           <div className="kv"><span className="k">Periods per week</span><span className="v">{total}</span></div>
           <div className="kv"><span className="k">Free periods</span><span className="v">{free}</span></div>
-          <div className="kv"><span className="k">Subjects</span><span className="v">{me.subject}</span></div>
+          <div className="kv"><span className="k">Subjects</span><span className="v">{me?.subject ?? "—"}</span></div>
           <div className="kv"><span className="k">Classes</span><span className="v">{[...new Set(myClasses.map((c) => c.className))].join(", ")}</span></div>
           <div className="kv"><span className="k">Today</span><span className="v">{idx >= 0 ? WEEK[idx].day : "Weekend — no periods"}</span></div>
           <div className="divider" />

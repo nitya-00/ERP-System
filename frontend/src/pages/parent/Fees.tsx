@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { useApp } from "../../store/AppContext";
-import { CLASSES, feeStructure, fmtDate, inr, schoolStats, todayISO, type Payment } from "../../data/db";
+import { fmtDate, inr, type Payment } from "../../data/db";
 import { Badge, Card, Empty, Icon, Modal, PageHead, Person, Stat, statusTone } from "../../components/ui";
 import { useFamily } from "../../store/family";
 
 export default function ParentFees() {
-  const { payments, addPayment } = useApp();
+  const { payments, addPayment, feeStructures, school, toast } = useApp();
   const kids = useFamily();
   const [kid, setKid] = useState(kids[0]?.id ?? "");
   const [receipt, setReceipt] = useState<Payment | null>(null);
@@ -13,12 +13,11 @@ export default function ParentFees() {
 
   const child = kids.find((k) => k.id === kid) ?? kids[0];
   const mine = payments.filter((p) => p.studentId === child?.id);
-  const paid = mine.filter((p) => p.status === "Paid").reduce((a, b) => a + b.amount, 0);
-  const due = mine.filter((p) => p.status !== "Paid").reduce((a, b) => a + b.amount, 0);
-  const idx = CLASSES.indexOf(child?.className ?? "");
-  const grp =
-    idx >= 8 ? "Sixth – Eighth" : idx >= 5 ? "Third – Fifth" : idx >= 3 ? "First – Second" : "Nursery – UKG";
-  const billed = feeStructure.find((f) => f.className === grp)?.total ?? 40000;
+  const paid = mine.reduce((a, b) => a + (b.paid ?? (b.status === "Paid" ? b.amount : 0)), 0);
+  const due = mine.reduce((a, b) => a + (b.balance ?? (b.status === "Paid" ? 0 : b.amount)), 0);
+  const structures = feeStructures.filter((f) => f.className === child?.className);
+  const structItems = structures.flatMap((f) => f.items);
+  const billed = structures.reduce((a, f) => a + f.total, 0) || paid + due;
   const progress = Math.round((paid / (paid + due || 1)) * 100);
 
   return (
@@ -83,12 +82,17 @@ export default function ParentFees() {
         </Card>
 
         <div className="grid" style={{ alignContent: "start" }}>
-          <Card title="Fee breakdown" sub="Annual structure">
-            <div className="kv"><span className="k">Tuition fee</span><span className="v">{inr(26000)}</span></div>
-            <div className="kv"><span className="k">Transport</span><span className="v">{inr(10000)}</span></div>
-            <div className="kv"><span className="k">Lab / Activity</span><span className="v">{inr(2000)}</span></div>
-            <div className="kv"><span className="k">Examination</span><span className="v">{inr(2000)}</span></div>
-            <div className="kv"><span className="k">Total</span><span className="v">{inr(40000)}</span></div>
+          <Card title="Fee breakdown" sub={child ? `${child.className} · Annual structure` : "Annual structure"}>
+            {structItems.length > 0 ? (
+              <>
+                {structItems.map((it, i) => (
+                  <div className="kv" key={`${it.label}-${i}`}><span className="k">{it.label}</span><span className="v">{inr(it.amount)}</span></div>
+                ))}
+                <div className="kv"><span className="k">Total</span><span className="v">{inr(structItems.reduce((a, i) => a + i.amount, 0))}</span></div>
+              </>
+            ) : (
+              <div className="muted small">No fee structure published for this class yet.</div>
+            )}
             <div className="divider" />
             <div className="progress"><i style={{ width: `${progress}%` }} /></div>
             <div className="hint">{progress}% paid · {inr(due)} remaining</div>
@@ -97,7 +101,7 @@ export default function ParentFees() {
           <Card title="Pay securely">
             <div className="flex flex-wrap">
               <button className="btn btn-primary btn-block" onClick={() => setPayOpen(true)}>
-                <Icon name="money" size={16} /> Pay {inr(due || 20000)}
+                <Icon name="money" size={16} /> Pay {inr(due)}
               </button>
               <div className="hint">UPI · Cards · Net banking · Wallets</div>
             </div>
@@ -118,8 +122,8 @@ export default function ParentFees() {
             </>
           }
         >
-          <div className="strong" style={{ fontSize: 17 }}>{schoolStats.name}</div>
-          <div className="small muted">Sector 21, Rohini, New Delhi — 110086</div>
+          <div className="strong" style={{ fontSize: 17 }}>{school.name}</div>
+          <div className="small muted">{school.address}</div>
           <div className="divider" />
           <div className="kv"><span className="k">Receipt no</span><span className="v">{receipt.receiptNo}</span></div>
           <div className="kv"><span className="k">Date</span><span className="v">{fmtDate(receipt.date)}</span></div>
@@ -140,16 +144,15 @@ export default function ParentFees() {
               <button className="btn btn-outline" onClick={() => setPayOpen(false)}>Cancel</button>
               <button
                 className="btn btn-primary"
+                disabled={due <= 0}
                 onClick={() => {
                   const p = mine.find((x) => x.status !== "Paid");
-                  addPayment({
-                    studentId: child.id,
-                    amount: p?.amount ?? (due || 20000),
-                    date: todayISO(),
-                    mode: "UPI",
-                    head: p?.head ?? "Tuition Fee — Term 2",
-                    status: "Paid",
-                  });
+                  if (!p) {
+                    toast("No pending dues for this child");
+                    setPayOpen(false);
+                    return;
+                  }
+                  void addPayment(p.id, { amount: p.balance ?? p.amount, method: "UPI" });
                   setPayOpen(false);
                 }}
               >
@@ -162,7 +165,7 @@ export default function ParentFees() {
             <Person name={child.name} sub={`${child.className} – ${child.section}`} lg />
             <div style={{ marginLeft: "auto" }}>
               <div className="small muted">Amount payable</div>
-              <div className="strong" style={{ fontSize: 24 }}>{inr(due || 20000)}</div>
+              <div className="strong" style={{ fontSize: 24 }}>{inr(due)}</div>
             </div>
           </div>
           <div className="field">

@@ -1,17 +1,17 @@
 import { useState } from "react";
-import { classLabel, teachers } from "../../data/db";
-import { Badge, Card, Icon, Modal, PageHead, Person, Stat, statusTone } from "../../components/ui";
+import { classLabel } from "../../data/db";
+import { Badge, Card, Empty, Icon, Modal, PageHead, Person, Stat, statusTone } from "../../components/ui";
 import { useApp } from "../../store/AppContext";
 import type { ClassRow } from "../../data/db";
 
-const teacherOf = (name: string) => teachers.find((x) => x.name === name);
-
 export default function TeachersClasses() {
-  const { toast, classes, students, assignClassTeacher } = useApp();
+  const { toast, classes, students, teachers, assignClassTeacher } = useApp();
   const [tab, setTab] = useState<"teachers" | "classes">("teachers");
   const [open, setOpen] = useState<string | null>(null);
   const [assignFor, setAssignFor] = useState<ClassRow | null>(null);
   const t = teachers.find((x) => x.id === open);
+
+  const teacherOf = (name: string) => teachers.find((x) => x.name === name);
 
   /* a class is unstaffed when its teacher is missing or not on duty */
   const unstaffed = (c: ClassRow) => {
@@ -55,6 +55,11 @@ export default function TeachersClasses() {
       </div>
 
       {tab === "teachers" ? (
+        teachers.length === 0 ? (
+          <div className="mt">
+            <Empty icon="👩‍🏫" title="No teachers yet" sub="Onboard faculty to populate the directory." />
+          </div>
+        ) : (
         <div className="grid g-3 mt">
           {teachers.map((x) => (
             <div className="card" key={x.id} style={{ padding: 20 }}>
@@ -85,6 +90,7 @@ export default function TeachersClasses() {
             </div>
           ))}
         </div>
+        )
       ) : (
         <>
           {needsSub.length > 0 && (
@@ -150,6 +156,9 @@ export default function TeachersClasses() {
                   })}
                 </tbody>
               </table>
+              {classes.length === 0 && (
+                <Empty icon="🏫" title="No class sections yet" sub="Set up classes and sections in academics setup." />
+              )}
             </div>
           </Card>
         </>
@@ -157,31 +166,39 @@ export default function TeachersClasses() {
 
       <div className="grid g-2 mt">
         <Card title="Subject Allocation" sub="Teachers per subject">
-          <div className="hbar">
-            {["Mathematics", "Science", "English", "Social Science", "Hindi", "Computer Science"].map((s) => {
-              const n = teachers.filter((x) => x.subject === s).length;
-              return (
-                <div className="row" key={s}>
-                  <div className="top"><span>{s}</span><b>{n} teacher{n === 1 ? "" : "s"}</b></div>
-                  <div className="progress"><i style={{ width: `${Math.max(14, n * 34)}%` }} /></div>
-                </div>
-              );
-            })}
-          </div>
+          {teachers.length === 0 ? (
+            <div className="muted small">No teachers to allocate yet.</div>
+          ) : (
+            <div className="hbar">
+              {["Mathematics", "Science", "English", "Social Science", "Hindi", "Computer Science"].map((s) => {
+                const n = teachers.filter((x) => x.subject === s).length;
+                return (
+                  <div className="row" key={s}>
+                    <div className="top"><span>{s}</span><b>{n} teacher{n === 1 ? "" : "s"}</b></div>
+                    <div className="progress"><i style={{ width: `${Math.max(14, n * 34)}%` }} /></div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </Card>
 
         <Card title="Weekly Period Load" sub="Average periods per teacher">
-          <div className="hbar">
-            {teachers.slice(0, 6).map((x) => {
-              const p = 18 + (x.experience % 8);
-              return (
-                <div className="row" key={x.id}>
+          {teachers.length === 0 ? (
+            <div className="muted small">No timetable data yet.</div>
+          ) : (
+            <div className="hbar">
+              {teachers.slice(0, 6).map((x) => {
+                const p = 18 + (x.experience % 8);
+                return (
+                  <div className="row" key={x.id}>
                   <div className="top"><span>{x.name}</span><b>{p} / 30 periods</b></div>
                   <div className="progress"><i style={{ width: `${(p / 30) * 100}%` }} /></div>
-                </div>
-              );
-            })}
-          </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </Card>
       </div>
 
@@ -198,6 +215,9 @@ export default function TeachersClasses() {
           <div className="small muted" style={{ marginBottom: 4 }}>
             Current class teacher: {assignFor.classTeacher} · Room {assignFor.room}
           </div>
+          {teachers.filter((x) => x.status === "Active").length === 0 && (
+            <div className="muted small">No active teachers available to assign.</div>
+          )}
           {teachers
             .filter((x) => x.status === "Active")
             .map((x) => (
@@ -208,7 +228,7 @@ export default function TeachersClasses() {
                     className="btn btn-soft btn-sm"
                     disabled={x.name === assignFor.classTeacher}
                     onClick={() => {
-                      assignClassTeacher(assignFor.id, x.name);
+                      assignClassTeacher(x.id, assignFor);
                       setAssignFor(null);
                     }}
                   >

@@ -1,13 +1,7 @@
 import { Link } from "react-router-dom";
 import { useApp } from "../../store/AppContext";
-import { me, useTeacher } from "../../store/TeacherContext";
-import {
-  TEACHER_EXAMS,
-  classLabel,
-  fmtDate,
-  todayISO,
-  todayLong,
-} from "../../data/db";
+import { useTeacher } from "../../store/TeacherContext";
+import { classLabel, fmtDate, todayISO, todayLong } from "../../data/db";
 import { Badge, Card, Empty, Icon, PageHead, Person, Stat, statusTone } from "../../components/ui";
 import {
   PERIODS,
@@ -19,14 +13,14 @@ import {
 } from "./shared";
 
 export default function TeacherDashboard() {
-  const { students, classes } = useApp();
-  const { classes: myClasses, statusOf, setClassId } = useTeacher();
+  const { students, classes, exams } = useApp();
+  const { me, classes: myClasses, statusOf, setClassId } = useTeacher();
 
   const today = todayISO();
   const roster = myClasses.flatMap((c) => rosterOf(students, c));
   const counts = dayCounts(roster, statusOf, today);
   const levels = [...new Set(myClasses.map((c) => c.className))];
-  const exam = TEACHER_EXAMS.find((e) => e.status === "In Progress") ?? TEACHER_EXAMS[0];
+  const exam = exams.find((e) => e.status === "In Progress") ?? exams[0];
   const slots = todaySlots();
 
   const absentToday = roster
@@ -37,7 +31,7 @@ export default function TeacherDashboard() {
     })
     .sort((a, b) => b.streak - a.streak);
 
-  const firstName = me.name.split(" ")[0];
+  const firstName = me?.name.split(" ")[0] ?? "";
   const h = new Date().getHours();
   const greet = h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
 
@@ -45,7 +39,11 @@ export default function TeacherDashboard() {
     <>
       <PageHead
         title="Teacher Dashboard"
-        desc={`${greet}, ${firstName} · ${me.subject} · ${todayLong()}`}
+        desc={
+          firstName
+            ? `${greet}, ${firstName} · ${me?.subject ?? ""} · ${todayLong()}`
+            : `${greet} · ${todayLong()}`
+        }
         actions={
           <>
             <Link to="/teacher/attendance" className="btn btn-outline">
@@ -83,10 +81,10 @@ export default function TeacherDashboard() {
         />
         <Stat
           label="Next Examination"
-          value={exam.name}
+          value={exam?.name ?? "—"}
           icon="calendar"
           tone="bg-info"
-          foot={`${fmtDate(exam.from)} → ${fmtDate(exam.to)}`}
+          foot={exam ? `${fmtDate(exam.from)} → ${fmtDate(exam.to)}` : "No exam scheduled"}
         />
       </div>
 
@@ -102,7 +100,7 @@ export default function TeacherDashboard() {
               title={classLabel(c.className, c.section)}
               sub={`${list.length} students · Room ${c.room}`}
               right={
-                c.classTeacher === me.name ? (
+                c.classTeacher === me?.name ? (
                   <Badge tone="b-primary">Class teacher</Badge>
                 ) : (
                   <Badge tone="b-gray" plain>{c.classTeacher}</Badge>
@@ -244,13 +242,13 @@ export default function TeacherDashboard() {
               <div className="kv">
                 <span className="k">Examination</span>
                 <span className="v">
-                  {exam.name} · {exam.status}
+                  {exam ? `${exam.name} · ${exam.status}` : "No exam scheduled"}
                 </span>
               </div>
               <div className="kv">
                 <span className="k">Window</span>
                 <span className="v">
-                  {fmtDate(exam.from)} – {fmtDate(exam.to)}
+                  {exam ? `${fmtDate(exam.from)} – ${fmtDate(exam.to)}` : "—"}
                 </span>
               </div>
             </>

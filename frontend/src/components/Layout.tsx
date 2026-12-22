@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { useApp } from "../store/AppContext";
-import { demoUsers, schoolStats } from "../data/db";
 import { Icon, Logo } from "./ui";
 
 type NavItem = { to: string; label: string; icon: string; badge?: number };
@@ -37,7 +36,7 @@ export const NAV: Record<string, { label: string; items: NavItem[] }[]> = {
       label: "Communication",
       items: [
         { to: "/admin/notices", label: "Notices & Communication", icon: "mega" },
-        { to: "/admin/notifications", label: "Notifications", icon: "bell", badge: 3 },
+        { to: "/admin/notifications", label: "Notifications", icon: "bell" },
       ],
     },
   ],
@@ -93,14 +92,12 @@ const roleHome: Record<string, string> = {
 };
 
 export default function Layout({ children, title }: { children: ReactNode; title: string }) {
-  const { role, logout, notifications, identity } = useApp();
+  const { role, logout, notifications, identity, school } = useApp();
   const loc = useLocation();
   const [open, setOpen] = useState(false);
-  const demoUser = role ? demoUsers[role] : demoUsers.admin;
   const user = {
-    ...demoUser,
-    name: identity?.displayName ?? demoUser.name,
-    subtitle: identity?.email ?? demoUser.subtitle,
+    name: identity?.displayName ?? identity?.email ?? "Signed in",
+    subtitle: identity?.email ?? "",
   };
   const unread = role ? notifications.filter((n) => !n.read).length : 0;
   const groups = role ? NAV[role] : [];
@@ -108,8 +105,8 @@ export default function Layout({ children, title }: { children: ReactNode; title
   useEffect(() => setOpen(false), [loc.pathname]);
 
   useEffect(() => {
-    document.title = `${title} · ${schoolStats.name} ERP`;
-  }, [title]);
+    document.title = `${title} · ${school.name} ERP`;
+  }, [title, school.name]);
 
   return (
     <div className="shell">
@@ -118,8 +115,8 @@ export default function Layout({ children, title }: { children: ReactNode; title
         <div className="brand">
           <Logo block />
           <div>
-            <div className="brand-name">{schoolStats.name}</div>
-            <div className="brand-sub">{schoolStats.session}</div>
+            <div className="brand-name">{school.name}</div>
+            <div className="brand-sub">{school.session}</div>
           </div>
         </div>
 
@@ -169,7 +166,7 @@ export default function Layout({ children, title }: { children: ReactNode; title
             <Icon name="menu" size={18} />
           </button>
           <div className="crumb">
-            {schoolStats.name}
+            {school.name}
             <b>{title}</b>
           </div>
           <div className="topbar-right">

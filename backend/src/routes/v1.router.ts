@@ -19,7 +19,7 @@ v1Router.get("/", (_req, res) => {
   return success(res, { version: "v1", status: "identity-ready" });
 });
 
-v1Router.use("/auth", authRateLimit, authRouter);
+v1Router.use("/auth", authRouter);
 v1Router.use("/academics", academicsRouter);
 v1Router.use("/teachers", teachersRouter);
 v1Router.use("/students", studentsRouter);

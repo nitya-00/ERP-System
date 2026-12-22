@@ -7,39 +7,53 @@ import { Badge, Card, Empty, Icon, PageHead, Person, Stat } from "../../componen
 type Mark = "Present" | "Absent" | "Late";
 
 export default function TeacherAttendance() {
-  const { attendance, setAttendance, classes: allClasses, students } = useApp();
-  const { classes: assigned, classId, setClassId } = useTeacher();
+  const { attendance, classes: allClasses, students } = useApp();
+  const {
+    classes: assigned,
+    classId,
+    setClassId,
+    statusOf,
+    setStatus,
+    setMany,
+    isSaved,
+    saveDay,
+  } = useTeacher();
   const classes = assigned.length ? assigned : allClasses;
   const [date, setDate] = useState(todayISO());
-  const [draft, setDraft] = useState<Record<string, Mark> | null>(null);
-  const [saved, setSaved] = useState(true);
 
   const cls = classes.find((c) => c.id === classId) ?? classes[0] ?? allClasses[0];
+
   const roster = useMemo(
     () =>
-      students
-        .filter((s) => s.className === cls.className && s.section === cls.section)
-        .sort((a, b) => a.roll - b.roll),
+      cls
+        ? students
+            .filter((s) => s.className === cls.className && s.section === cls.section)
+            .sort((a, b) => a.roll - b.roll)
+        : [],
     [cls, students],
   );
 
-  const current = (id: string): Mark => {
-    if (draft && draft[id]) return draft[id];
-    const row = attendance.find((a) => a.studentId === id && a.date === date);
-    return (row?.status as Mark) ?? "Present";
-  };
+  // no class-section yet (API still loading / none assigned)
+  if (!cls) {
+    return (
+      <>
+        <PageHead title="Attendance" desc="Loading class register…" />
+        <Card>
+          <Empty
+            icon="🏫"
+            title="No class-section yet"
+            sub="Your assigned classes will appear here once loaded."
+          />
+        </Card>
+      </>
+    );
+  }
 
-  const setAll = (v: Mark) => {
-    const next: Record<string, Mark> = {};
-    roster.forEach((s) => (next[s.id] = v));
-    setDraft(next);
-    setSaved(false);
-  };
+  const current = (id: string): Mark => statusOf(id, date);
 
-  const setOne = (id: string, v: Mark) => {
-    setDraft({ ...(draft ?? {}), [id]: v });
-    setSaved(false);
-  };
+  const setAll = (v: Mark) => setMany(roster.map((s) => s.id), date, v);
+
+  const setOne = (id: string, v: Mark) => setStatus(id, date, v);
 
   const counts = roster.reduce(
     (acc, s) => {
@@ -49,9 +63,10 @@ export default function TeacherAttendance() {
     { Present: 0, Absent: 0, Late: 0 } as Record<Mark, number>,
   );
 
-  const save = () => {
-    setAttendance(roster.map((s) => ({ studentId: s.id, date, status: current(s.id) })));
-    setSaved(true);
+  const saved = isSaved(date);
+
+  const save = async () => {
+    await saveDay(roster.map((s) => ({ studentId: s.id, date, status: current(s.id) })));
   };
 
   return (
@@ -84,12 +99,12 @@ export default function TeacherAttendance() {
         pad={false}
         right={
           <div className="flex" style={{ gap: 9 }}>
-            <select className="select" style={{ width: 160 }} value={cls.id} onChange={(e) => { setClassId(e.target.value); setDraft(null); }}>
+            <select className="select" style={{ width: 160 }} value={cls.id} onChange={(e) => setClassId(e.target.value)}>
               {classes.map((c) => (
                 <option key={c.id} value={c.id}>{classLabel(c.className, c.section)}</option>
               ))}
             </select>
-            <select className="select" style={{ width: 150 }} value={date} onChange={(e) => { setDate(e.target.value); setDraft(null); }}>
+            <select className="select" style={{ width: 150 }} value={date} onChange={(e) => setDate(e.target.value)}>
               {[...ATTENDANCE_DATES].reverse().map((d) => (
                 <option key={d} value={d}>{fmtDate(d)}</option>
               ))}

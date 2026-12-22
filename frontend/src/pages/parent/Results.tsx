@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { useApp } from "../../store/AppContext";
-import { classLabel, exams, gradeColor, gradeOf, marks as seedMarks } from "../../data/db";
+import { classLabel, gradeColor, gradeOf } from "../../data/db";
 import { Badge, Card, Empty, Icon, PageHead, Stat } from "../../components/ui";
 import { useFamily } from "../../store/family";
 
 export default function ParentResults() {
-  const { marks } = useApp();
+  const { marks, exams } = useApp();
   const kids = useFamily();
   const [kid, setKid] = useState(kids[0]?.id ?? "");
-  const [examId, setExamId] = useState("EX-01");
+  const [examId, setExamId] = useState("");
   const child = kids.find((k) => k.id === kid) ?? kids[0];
 
   const published = exams.filter((e) => e.status !== "Upcoming");
@@ -35,7 +35,7 @@ export default function ParentResults() {
 
   const terms = [
     { label: "Overall session average", value: `${overallPct}%` },
-    { label: "Best subject", value: bestSubject() },
+    { label: "Best subject", value: bestSubject(allMarks) },
     { label: "Subjects cleared", value: `${entered.filter((r) => ((r.got ?? 0) / r.max) * 100 >= 33).length} / ${entered.length}` },
     { label: "Class rank (indicative)", value: `#${Math.max(1, Math.round((100 - pct) / 6))}` },
   ];
@@ -71,11 +71,15 @@ export default function ParentResults() {
         <div className="flex flex-wrap" style={{ gap: 12 }}>
           <div>
             <label className="label">Examination</label>
-            <select className="select" style={{ width: 280 }} value={exam?.id} onChange={(e) => setExamId(e.target.value)}>
-              {published.map((e) => (
-                <option key={e.id} value={e.id}>{e.className} · {e.name} ({e.term})</option>
-              ))}
-            </select>
+            {published.length > 0 ? (
+              <select className="select" style={{ width: 280 }} value={exam?.id ?? ""} onChange={(e) => setExamId(e.target.value)}>
+                {published.map((e) => (
+                  <option key={e.id} value={e.id}>{e.className} · {e.name} ({e.term})</option>
+                ))}
+              </select>
+            ) : (
+              <div className="muted small" style={{ paddingTop: 6 }}>No published examinations yet</div>
+            )}
           </div>
           <div style={{ marginLeft: "auto", textAlign: "right" }}>
             <div className="small muted">Report card</div>
@@ -159,9 +163,9 @@ export default function ParentResults() {
   );
 }
 
-function bestSubject() {
+function bestSubject(ms: { subject: string; marks: number; max: number }[]) {
   const by: Record<string, { g: number; m: number }> = {};
-  seedMarks.forEach((x) => {
+  ms.forEach((x) => {
     by[x.subject] ??= { g: 0, m: 0 };
     by[x.subject].g += x.marks;
     by[x.subject].m += x.max;

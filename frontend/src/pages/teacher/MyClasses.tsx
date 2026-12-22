@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { useApp } from "../../store/AppContext";
 import { useTeacher } from "../../store/TeacherContext";
-import { classLabel, demoUsers, exams, fmtDate, strength, teachers, todayISO } from "../../data/db";
+import { classLabel, fmtDate, strength, todayISO } from "../../data/db";
 import { Badge, Card, Icon, PageHead, Person, Stat } from "../../components/ui";
 
 const timetable = [
@@ -15,12 +15,10 @@ const timetable = [
 const periods = ["8:00 – 8:45", "8:45 – 9:30", "9:35 – 10:20", "10:20 – 11:05", "11:20 – 12:05"];
 
 export default function TeacherClasses() {
-  const { students, attendance, classes } = useApp();
-  const { setClassId } = useTeacher();
-  const me = teachers.find((t) => t.email === demoUsers.teacher.email) ?? teachers[0];
-  const myClasses = classes.filter((c) => me.classes.includes(c.className));
+  const { students, attendance, classes, exams } = useApp();
+  const { setClassId, classes: myClasses, me } = useTeacher();
   const home = myClasses[0] ?? classes[0];
-  const classTeacherOfMe = classes.filter((c) => c.classTeacher === me.name);
+  const classTeacherOfMe = classes.filter((c) => c.classTeacher === me?.name);
   const today = todayISO();
   const marked = students.filter((s) => attendance.some((a) => a.studentId === s.id && a.date === today));
 
@@ -35,7 +33,11 @@ export default function TeacherClasses() {
     <>
       <PageHead
         title="My Classes"
-        desc={`Good morning, ${me.name} · ${me.subject} · ${me.classes.join(" & ")}`}
+        desc={
+          me
+            ? `Good morning, ${me.name} · ${me.subject} · ${me.classes.join(" & ")}`
+            : "Loading your assigned classes…"
+        }
         actions={
           <>
             <Link to="/teacher/attendance" className="btn btn-outline">
@@ -97,8 +99,8 @@ export default function TeacherClasses() {
           </div>
           <div className="divider" />
           <div className="kv"><span className="k">Class teacher of</span><span className="v">{classTeacherOfMe.map((c) => classLabel(c.className, c.section)).join(", ") || "—"}</span></div>
-          <div className="kv"><span className="k">Subjects</span><span className="v">{me.subject}, Mathematics</span></div>
-          <div className="kv"><span className="k">Experience</span><span className="v">{me.experience} years</span></div>
+          <div className="kv"><span className="k">Subjects</span><span className="v">{me ? `${me.subject}, Mathematics` : "—"}</span></div>
+          <div className="kv"><span className="k">Experience</span><span className="v">{me ? `${me.experience} years` : "—"}</span></div>
           <div className="kv"><span className="k">Next exam</span><span className="v">{(() => { const e = exams.filter((x) => x.status === "Upcoming").sort((a, b) => (a.from < b.from ? -1 : 1))[0]; return e ? `${e.name} · ${fmtDate(e.from)}` : "—"; })()}</span></div>
         </Card>
       </div>

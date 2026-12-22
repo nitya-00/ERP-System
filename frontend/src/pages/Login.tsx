@@ -1,12 +1,19 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useApp } from "../store/AppContext";
-import { demoUsers, schoolStats, type Role } from "../data/db";
+import { type Role } from "../data/db";
 import { isDevAuth } from "../lib/supabase";
 import { Icon, Logo } from "../components/ui";
 
 /** Shared password of the three local demo accounts (see backend DEV_LOGIN_PASSWORD). */
 const DEV_PASSWORD = "school-dev-2026";
+
+/** Local dev accounts issued by `POST /auth/dev-login` — never used in Supabase mode. */
+const DEV_ACCOUNTS: Record<Role, string> = {
+  admin: "admin@school.edu",
+  teacher: "teacher@school.edu",
+  parent: "parent@school.edu",
+};
 
 const PORTALS: { role: Role; icon: string; label: string }[] = [
   { role: "admin", icon: "🏫", label: "Admin" },
@@ -15,10 +22,10 @@ const PORTALS: { role: Role; icon: string; label: string }[] = [
 ];
 
 export default function Login() {
-  const { signIn, authError } = useApp();
+  const { signIn, authError, school } = useApp();
   const nav = useNavigate();
   const [portal, setPortal] = useState<Role>("admin");
-  const [email, setEmail] = useState(isDevAuth ? demoUsers.admin.email : "");
+  const [email, setEmail] = useState(isDevAuth ? DEV_ACCOUNTS.admin : "");
   const [pw, setPw] = useState(isDevAuth ? DEV_PASSWORD : "");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -27,7 +34,7 @@ export default function Login() {
     setPortal(next);
     // In dev mode each portal maps to its seeded account, so switching the
     // card switches who you sign in as. The server still decides the role.
-    if (isDevAuth) setEmail(demoUsers[next].email);
+    if (isDevAuth) setEmail(DEV_ACCOUNTS[next]);
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -50,9 +57,9 @@ export default function Login() {
         <div className="flex">
           <Logo size={44} />
           <div>
-            <div style={{ fontWeight: 750, fontSize: 15.5, lineHeight: 1.25 }}>{schoolStats.name}</div>
+            <div style={{ fontWeight: 750, fontSize: 15.5, lineHeight: 1.25 }}>{school.name}</div>
             <div style={{ fontSize: 12.5, color: "#9aa5cc", letterSpacing: ".06em" }}>
-              SCHOOL ERP · {schoolStats.session}
+              SCHOOL ERP · {school.session}
             </div>
           </div>
         </div>

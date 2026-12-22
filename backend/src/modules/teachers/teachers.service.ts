@@ -42,6 +42,17 @@ export async function readTeacher(actor: Actor, id: string) {
   return teacher;
 }
 
+/**
+ * The teacher record linked to the signed-in account, with its active
+ * assignments. A user without a staff record gets 404 — admins and parents
+ * have no business calling this.
+ */
+export async function readMyTeacher(actor: Actor) {
+  const teacher = await repo.getTeacherByUserId(actor.schoolId, actor.id);
+  if (!teacher) missing("Teacher");
+  return teacher;
+}
+
 export async function createTeacher(actor: Actor, input: CreateTeacher, request: Request) {
   if (await repo.findTeacherByEmployeeNumber(actor.schoolId, input.employeeNumber)) {
     throw new AppError("CONFLICT", "A teacher with that employee number already exists.", 409);

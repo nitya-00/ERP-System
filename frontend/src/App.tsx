@@ -21,7 +21,7 @@ import ParentFees from "./pages/parent/Fees";
 import ParentAttendance from "./pages/parent/Attendance";
 import ParentResults from "./pages/parent/Results";
 import { useApp } from "./store/AppContext";
-import { classSections as allClasses, classLabel, type Role } from "./data/db";
+import { classLabel, type Role } from "./data/db";
 
 const titles: Record<string, string> = {
   "/admin": "Admin Dashboard",
@@ -51,12 +51,12 @@ const titles: Record<string, string> = {
 };
 
 /** routes that are not statically mapped (e.g. a single class) get a live title */
-function titleFor(path: string): string {
+function titleFor(path: string, classes: { id: string; className: string; section: string }[]): string {
   const mapped = titles[path];
   if (mapped) return mapped;
   const m = path.match(/^\/teacher\/classes\/(.+)$/);
   if (m) {
-    const cls = allClasses.find((c: { id: string }) => c.id === m[1]);
+    const cls = classes.find((c) => c.id === m[1]);
     if (cls) return classLabel(cls.className, cls.section);
     return "My Classes";
   }
@@ -64,14 +64,14 @@ function titleFor(path: string): string {
 }
 
 function Portal({ role }: { role: Role }) {
-  const { role: current, authStatus } = useApp();
+  const { role: current, authStatus, classes } = useApp();
   const loc = useLocation();
 
   if (authStatus === "loading") return null;
   if (current !== role) return <Navigate to="/login" replace />;
 
   return (
-    <Layout title={titleFor(loc.pathname)}>
+    <Layout title={titleFor(loc.pathname, classes)}>
       <Outlet />
     </Layout>
   );

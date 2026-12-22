@@ -1,10 +1,13 @@
 import { Router } from "express";
 import { authenticate } from "../../middleware/auth.middleware.js";
+import { authRateLimit } from "../../middleware/rate-limit.middleware.js";
 import { getCurrentUser, postDevSignIn } from "./auth.controller.js";
 
 export const authRouter = Router();
 
+// Session reads ride the general API budget — a page reload counts against
+// 300/15min, not the tight credential budget.
 authRouter.get("/me", authenticate, getCurrentUser);
 // Local development sign-in. devSignIn answers 404 unless ALLOW_DEV_LOGIN is
-// set and NODE_ENV is not production; the mount already applies authRateLimit.
-authRouter.post("/dev-login", postDevSignIn);
+// set and NODE_ENV is not production; the tight limit wraps the guessing surface.
+authRouter.post("/dev-login", authRateLimit, postDevSignIn);

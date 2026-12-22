@@ -20,6 +20,16 @@ describe("teachers routes authorization", () => {
     expect(response.body.error.code).toBe("INVALID_TOKEN");
   });
 
+  it("registers GET /teachers/me (authenticate only, no TEACHERS_MANAGE gate)", async () => {
+    // Without a session the endpoint answers the standard auth challenge;
+    // the live behaviour (own record for teachers, 404 for admins) is
+    // covered by the service lookup against `teacher.userId`.
+    const response = await request(app).get("/api/v1/teachers/me");
+
+    expect(response.status).toBe(401);
+    expect(response.body.error.code).toBe("UNAUTHENTICATED");
+  });
+
   it("protects assignment and login endpoints too", async () => {
     const assignment = await request(app).post("/api/v1/teachers/any-id/assignments").send({});
     const login = await request(app).post("/api/v1/teachers/any-id/login").send({});

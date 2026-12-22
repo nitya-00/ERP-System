@@ -6,8 +6,11 @@ import * as controller from "./academics.controller.js";
 
 export const academicsRouter = Router();
 
-academicsRouter.use(authenticate, authorizePermissions(PERMISSIONS.ACADEMICS_MANAGE));
+academicsRouter.use(authenticate);
+/** Structural read (school, years, classes, sections, subjects) — every portal
+ *  needs it for labels and scoped writes; only mutations need ACADEMICS_MANAGE. */
 academicsRouter.get("/setup", controller.getSetup);
+academicsRouter.use(authorizePermissions(PERMISSIONS.ACADEMICS_MANAGE));
 academicsRouter.post("/academic-years", controller.postAcademicYear);
 academicsRouter.patch("/academic-years/:id", controller.patchAcademicYear);
 academicsRouter.post("/classes", controller.postClass);

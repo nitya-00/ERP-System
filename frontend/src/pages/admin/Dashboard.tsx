@@ -1,32 +1,57 @@
 import { Link } from "react-router-dom";
 import { useApp } from "../../store/AppContext";
-import {
-  fmtDateTime,
-  inr,
-  monthlyCollection,
-  schoolStats,
-  strength,
-  teachers,
-  todayLong,
-} from "../../data/db";
-import { Badge, Card, Icon, Money, PageHead, Person, PrivacyProvider, PrivacyToggle, Stat, Bars, statusTone } from "../../components/ui";
+import { fmtDateTime, inr, strength, todayLong, type Payment } from "../../data/db";
+import { Badge, Card, Empty, Icon, Money, PageHead, Person, PrivacyProvider, PrivacyToggle, Stat, Bars, statusTone } from "../../components/ui";
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** money received per month over the last 6 months, oldest first */
+function monthlyCollection(rows: Payment[]): { m: string; v: number }[] {
+  const byKey = new Map<string, number>();
+  for (const p of rows) {
+    const d = new Date(`${p.date}T00:00:00`);
+    if (Number.isNaN(d.getTime())) continue;
+    const key = `${d.getFullYear()}-${d.getMonth()}`;
+    byKey.set(key, (byKey.get(key) ?? 0) + (p.paid ?? (p.status === "Paid" ? p.amount : 0)));
+  }
+  const out: { m: string; v: number }[] = [];
+  const now = new Date();
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const key = `${d.getFullYear()}-${d.getMonth()}`;
+    out.push({ m: MONTHS[d.getMonth()], v: byKey.get(key) ?? 0 });
+  }
+  return out;
+}
+
+/** how many of the last 6 months actually carry invoice rows */
+function monthsWithFees(rows: Payment[]): number {
+  const keys = new Set<string>();
+  for (const p of rows) {
+    const d = new Date(`${p.date}T00:00:00`);
+    if (!Number.isNaN(d.getTime())) keys.add(`${d.getFullYear()}-${d.getMonth()}`);
+  }
+  return keys.size;
+}
 
 export default function AdminDashboard() {
-  const { students, payments, notices, classes } = useApp();
+  const { students, payments, notices, classes, teachers, school } = useApp();
 
   const active = students.filter((s) => s.status === "Active").length;
-  const paid = payments.filter((p) => p.status === "Paid").reduce((a, b) => a + b.amount, 0);
-  const due = payments.filter((p) => p.status !== "Paid").reduce((a, b) => a + b.amount, 0);
+  const paid = payments.reduce((a, p) => a + (p.paid ?? (p.status === "Paid" ? p.amount : 0)), 0);
+  const due = payments.reduce((a, p) => a + (p.balance ?? (p.status !== "Paid" ? p.amount : 0)), 0);
   const rate = Math.round((paid / (paid + due || 1)) * 100);
 
   const onDuty = teachers.filter((t) => t.status === "Active").length;
-  const dutyPct = Math.round((onDuty / teachers.length) * 100);
+  const dutyPct = teachers.length ? Math.round((onDuty / teachers.length) * 100) : 0;
+
+  const hasFeeTrend = monthsWithFees(payments) >= 2;
 
   return (
     <PrivacyProvider>
       <PageHead
         title="Admin Dashboard"
-        desc={`${schoolStats.name} · Session ${schoolStats.session} · ${todayLong()}`}
+        desc={`${school.name} · Session ${school.session} · ${todayLong()}`}
         actions={
           <>
             <Link to="/admin/admissions" className="btn btn-outline">
@@ -77,7 +102,7 @@ export default function AdminDashboard() {
       <div className="grid g-23 mt">
         <Card
           title="Fee Collection — this session"
-          sub="Amounts in ₹ thousands, month-wise"
+          sub="Money received per month, last 6 months"
           right={
             <div className="flex" style={{ gap: 8 }}>
               <PrivacyToggle label={false} />
@@ -85,7 +110,11 @@ export default function AdminDashboard() {
             </div>
           }
         >
-          <Bars data={monthlyCollection.map((m) => ({ m: m.m, v: m.v }))} />
+          {hasFeeTrend ? (
+            <Bars data={monthlyCollection(payments)} />
+          ) : (
+            <div className="muted small">No fee data yet</div>
+          )}
           <div className="flex flex-wrap mt">
             <div className="grow">
               <div className="small muted">Total collected</div>
@@ -161,6 +190,9 @@ export default function AdminDashboard() {
                 ))}
               </tbody>
             </table>
+            {classes.length === 0 && (
+              <Empty icon="🏫" title="No classes yet" sub="Class sections appear once academics setup is complete." />
+            )}
           </div>
           <div
             className="hint"

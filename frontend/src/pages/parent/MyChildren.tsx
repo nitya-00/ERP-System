@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useApp } from "../../store/AppContext";
-import { classLabel, demoUsers, fmtDate, inr, gradeOf, marks as seedMarks, payments, attendance } from "../../data/db";
+import { classLabel, fmtDate, inr, gradeOf } from "../../data/db";
 import { Avatar, Badge, Card, Icon, PageHead, Person, Stat, statusTone } from "../../components/ui";
 import { useFamily } from "../../store/family";
 
 export default function MyChildren() {
-  const { notices, classes } = useApp();
+  const { notices, classes, marks, payments, attendance, school, identity } = useApp();
   const kids = useFamily();
   const [sel, setSel] = useState(kids[0]?.id ?? "");
 
@@ -19,23 +19,44 @@ export default function MyChildren() {
   const present = att.filter((a) => a.status === "Present").length;
   const pct = att.length ? Math.round((present / att.length) * 100) : 0;
 
-  const kidMarks = child ? seedMarks.filter((m) => m.studentId === child.id) : [];
+  const kidMarks = child ? marks.filter((m) => m.studentId === child.id) : [];
   const got = kidMarks.reduce((a, b) => a + b.marks, 0);
   const tot = kidMarks.reduce((a, b) => a + b.max, 0);
   const avg = tot ? Math.round((got / tot) * 100) : 0;
 
-  const dues = payments
-    .filter((p) => child && p.studentId === child.id && p.status !== "Paid")
-    .reduce((a, b) => a + b.amount, 0);
-  const paid = payments
-    .filter((p) => child && p.studentId === child.id && p.status === "Paid")
-    .reduce((a, b) => a + b.amount, 0);
+  const dues = child
+    ? payments
+        .filter((p) => p.studentId === child.id && p.status !== "Paid")
+        .reduce((a, b) => a + (b.balance ?? b.amount), 0)
+    : 0;
+  const paid = child
+    ? payments
+        .filter((p) => p.studentId === child.id && p.status === "Paid")
+        .reduce((a, b) => a + (b.paid ?? b.amount), 0)
+    : 0;
+
+  const pctOf = (id: string) => {
+    const rows = attendance.filter((a) => a.studentId === id);
+    if (!rows.length) return 0;
+    return Math.round((rows.filter((r) => r.status === "Present").length / rows.length) * 100);
+  };
+  const avgOf = (id: string) => {
+    const ms = marks.filter((m) => m.studentId === id);
+    const t = ms.reduce((a, b) => a + b.max, 0);
+    return t ? Math.round((ms.reduce((a, b) => a + b.marks, 0) / t) * 100) : 0;
+  };
+  const dueOf = (id: string) =>
+    payments
+      .filter((p) => p.studentId === id && p.status !== "Paid")
+      .reduce((a, b) => a + (b.balance ?? b.amount), 0);
+
+  const guardian = identity?.displayName ?? identity?.email ?? "Parent";
 
   return (
     <>
       <PageHead
         title="My Children"
-        desc={`Welcome, ${demoUsers.parent.name} · Parent portal for ${kids.length} children`}
+        desc={`Welcome, ${guardian} · Parent portal for ${kids.length} ${kids.length === 1 ? "child" : "children"} · ${school.name}`}
         actions={
           <Link to="/parent/notices" className="btn btn-outline">
             <Icon name="mega" size={16} /> School notices
@@ -68,7 +89,7 @@ export default function MyChildren() {
             <div className="divider" />
             <div className="flex" style={{ gap: 18 }}>
               <div><div className="small muted">Attendance</div><div className="strong">{pctOf(k.id)}%</div></div>
-              <div><div className="small muted">Fees due</div><div className="strong" style={{ color: dues ? "var(--danger)" : "var(--success)" }}>{inr(paid2(k.id))}</div></div>
+              <div><div className="small muted">Fees due</div><div className="strong" style={{ color: dueOf(k.id) ? "var(--danger)" : "var(--success)" }}>{inr(dueOf(k.id))}</div></div>
               <div><div className="small muted">Adm no</div><div className="strong">{k.admNo}</div></div>
             </div>
           </button>
@@ -80,7 +101,7 @@ export default function MyChildren() {
           <div className="grid g-4 mt">
             <Stat label="Attendance" value={`${pct}%`} icon="check" tone={pct >= 85 ? "bg-success" : "bg-warning"} foot={`${present} of ${att.length} days`} trend={pct >= 85 ? "up" : "down"} />
             <Stat label="Academic Average" value={`${avg}%`} icon="chart" tone="bg-primary" foot={`Grade ${gradeOf(avg)}`} trend={avg >= 60 ? "up" : "down"} />
-            <Stat label="Fees Paid" value={inr(paid)} icon="wallet" tone="bg-info" foot="Session 2026-27" />
+            <Stat label="Fees Paid" value={inr(paid)} icon="wallet" tone="bg-info" foot={school.session} />
             <Stat label="Fees Due" value={inr(dues)} icon="bell" tone={dues ? "bg-danger" : "bg-success"} foot={dues ? "Pay before 30 Sep" : "All clear"} />
           </div>
 
@@ -145,7 +166,7 @@ export default function MyChildren() {
                       <td>{classLabel(k.className, k.section)}</td>
                       <td className="num">{pctOf(k.id)}%</td>
                       <td className="num">{avgOf(k.id)}%</td>
-                      <td className="num strong">{inr(paid2(k.id))}</td>
+                      <td className="num strong">{inr(dueOf(k.id))}</td>
                       <td><Badge tone={statusTone(k.status)}>{k.status}</Badge></td>
                     </tr>
                   ))}
@@ -159,16 +180,3 @@ export default function MyChildren() {
   );
 }
 
-function pctOf(id: string) {
-  const rows = attendance.filter((a) => a.studentId === id);
-  if (!rows.length) return 0;
-  return Math.round((rows.filter((r) => r.status === "Present").length / rows.length) * 100);
-}
-function avgOf(id: string) {
-  const ms = seedMarks.filter((m) => m.studentId === id);
-  const tot = ms.reduce((a, b) => a + b.max, 0);
-  return tot ? Math.round((ms.reduce((a, b) => a + b.marks, 0) / tot) * 100) : 0;
-}
-function paid2(id: string) {
-  return payments.filter((p) => p.studentId === id && p.status !== "Paid").reduce((a, b) => a + b.amount, 0);
-}

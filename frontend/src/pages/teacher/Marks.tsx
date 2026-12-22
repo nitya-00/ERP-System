@@ -1,9 +1,8 @@
 import { useState } from "react";
 import { useApp } from "../../store/AppContext";
-import { me, useTeacher } from "../../store/TeacherContext";
+import { useTeacher } from "../../store/TeacherContext";
 import {
   PASS_PERCENT,
-  TEACHER_EXAMS,
   classLabel,
   fmtDate,
   gradeColor,
@@ -13,17 +12,40 @@ import { Badge, Card, Empty, Icon, PageHead, Person, Stat } from "../../componen
 import { rosterOf } from "./shared";
 
 export default function TeacherMarks() {
-  const { students, classes } = useApp();
-  const { classes: myClasses, classId, setClassId, markOf, setMark, publishMarks } =
-    useTeacher();
+  const { students, classes, exams } = useApp();
+  const {
+    classes: myClasses,
+    classId,
+    setClassId,
+    markOf,
+    setMark,
+    publishMarks,
+    me,
+  } = useTeacher();
 
-  const [examId, setExamId] = useState(TEACHER_EXAMS[0].id);
+  const [examId, setExamId] = useState("");
   const [saved, setSaved] = useState(false);
 
-  const exam = TEACHER_EXAMS.find((e) => e.id === examId) ?? TEACHER_EXAMS[0];
+  const exam = exams.find((e) => e.id === examId) ?? exams[0];
   const cls = classes.find((c) => c.id === classId) ?? myClasses[0];
   const roster = rosterOf(students, cls);
-  const subject = me.subject;
+  const subject = me?.subject ?? "";
+
+  // no examination yet — nothing to enter marks against
+  if (!exam) {
+    return (
+      <>
+        <PageHead title="Marks Entry" desc="No examinations available yet" />
+        <Card>
+          <Empty
+            icon="📝"
+            title="No exams published"
+            sub="Marks entry opens once an examination is scheduled."
+          />
+        </Card>
+      </>
+    );
+  }
 
   const value = (id: string) => markOf(id, exam.id, subject);
   const entered = roster.filter((s) => value(s.id) !== null).length;
@@ -35,7 +57,7 @@ export default function TeacherMarks() {
   const passed = nums.filter((v) => v >= PASS_PERCENT).length;
   const failed = nums.length - passed;
 
-  const publish = () => {
+  const publish = async () => {
     const rows = roster
       .filter((s) => value(s.id) !== null)
       .map((s) => ({
@@ -45,7 +67,7 @@ export default function TeacherMarks() {
         marks: value(s.id) as number,
         max: exam.maxMarks,
       }));
-    publishMarks(rows);
+    await publishMarks(rows);
     if (rows.length > 0) setSaved(true);
   };
 
@@ -91,13 +113,13 @@ export default function TeacherMarks() {
             <select
               className="select"
               style={{ width: 240 }}
-              value={examId}
+              value={exam.id}
               onChange={(e) => {
                 setExamId(e.target.value);
                 setSaved(false);
               }}
             >
-              {TEACHER_EXAMS.map((e) => (
+              {exams.map((e) => (
                 <option key={e.id} value={e.id}>
                   {e.name} · {e.status}
                 </option>
@@ -132,7 +154,8 @@ export default function TeacherMarks() {
           </div>
         </div>
         <div className="hint" style={{ marginTop: 10 }}>
-          The teacher portal runs two examinations — {TEACHER_EXAMS.map((e) => e.name).join(" and ")}.
+          The teacher portal runs {exams.length} examination{exams.length === 1 ? "" : "s"} —{" "}
+          {exams.map((e) => e.name).join(" · ")}.
         </div>
       </div>
 

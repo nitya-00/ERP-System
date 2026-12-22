@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
 import { useApp } from "../../store/AppContext";
-import { CLASSES, fmtDate, initials, sectionOptions, todayISO } from "../../data/db";
+import { fmtDate, initials, todayISO } from "../../data/db";
+import { classNamesOf, sectionsOf } from "../../api/mappers";
 import { Avatar, Badge, Card, Empty, Icon, Modal, PageHead, Person, Stat, statusTone } from "../../components/ui";
 
 const filters = ["All", "New", "Under Review", "Approved", "Rejected"] as const;
 
 export default function Admissions() {
-  const { apps, decideApplication, addStudent, toast } = useApp();
+  const { apps, decideApplication, addStudent, toast, apiClasses } = useApp();
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<(typeof filters)[number]>("All");
   const [open, setOpen] = useState<string | null>(null);
@@ -146,10 +147,15 @@ export default function Admissions() {
                 <button
                   className="btn btn-primary"
                   onClick={() => {
+                    const className = detail.applyingFor.split(" - ")[0]?.trim() ?? "";
+                    const section =
+                      (detail.applyingFor.split(" - ")[1] ?? "").trim() ||
+                      sectionsOf(apiClasses, className)[0] ||
+                      "";
                     addStudent({
                       name: detail.name,
-                      className: detail.applyingFor.split(" - ")[0],
-                      section: (detail.applyingFor.split(" - ")[1] ?? "").trim(),
+                      className,
+                      section,
                       roll: 1,
                       gender: "Female",
                       dob: "2018-05-14",
@@ -197,11 +203,12 @@ export default function Admissions() {
 }
 
 function NewAdmissionModal({ onClose }: { onClose: () => void }) {
-  const { addStudent } = useApp();
+  const { addStudent, apiClasses } = useApp();
+  const classList = classNamesOf(apiClasses);
   const [f, setF] = useState({
     name: "",
-    className: "First",
-    section: "A",
+    className: classList[0] ?? "",
+    section: "",
     gender: "Male" as "Male" | "Female",
     dob: "",
     parentName: "",
@@ -255,17 +262,18 @@ function NewAdmissionModal({ onClose }: { onClose: () => void }) {
             value={f.className}
             onChange={(e) => {
               const cn = e.target.value;
-              setF((prev) => ({ ...prev, className: cn, section: sectionOptions(cn)[0] ?? "" }));
+              setF((prev) => ({ ...prev, className: cn, section: sectionsOf(apiClasses, cn)[0] ?? "" }));
             }}
           >
-            {CLASSES.map((c) => <option key={c}>{c}</option>)}
+            {classList.length === 0 && <option value="">No classes configured</option>}
+            {classList.map((c) => <option key={c}>{c}</option>)}
           </select>
         </div>
         <div className="field">
           <label className="label">Section</label>
           <select className="select" value={f.section} onChange={set("section")}>
-            {(sectionOptions(f.className).length
-              ? sectionOptions(f.className)
+            {(sectionsOf(apiClasses, f.className).length
+              ? sectionsOf(apiClasses, f.className)
               : [""]
             ).map((c) => (
               <option key={c || "none"} value={c}>{c || "No sections"}</option>

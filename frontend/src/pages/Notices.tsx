@@ -1,13 +1,12 @@
 import { useMemo, useState } from "react";
 import { useApp } from "../store/AppContext";
 import {
-  CLASSES,
   fmtDateTime,
-  sectionOptions,
   relTime,
   type Audience,
   type Role,
 } from "../data/db";
+import { classNamesOf, sectionsOf } from "../api/mappers";
 import { Badge, Card, Empty, Icon, Modal, PageHead, Stat, statusTone } from "../components/ui";
 
 const audiences: { id: Audience; emoji: string; hint: string; roles: Role[] }[] = [
@@ -112,23 +111,31 @@ function ComposeModal({
     "In view of the heavy rainfall warning issued by the IMD, the school will remain closed tomorrow for all classes. All pending exams stand postponed. Stay safe.",
   );
   const [audience, setAudience] = useState<Audience>("Entire School");
-  const [cls, setCls] = useState("Eighth");
-  const [sec, setSec] = useState("A");
+  const [cls, setCls] = useState("");
+  const [sec, setSec] = useState("");
   const [priority, setPriority] = useState<"Urgent" | "Important" | "Normal">("Urgent");
   const [push, setPush] = useState(true);
+
+  const { apiClasses } = useApp();
+  const classList = classNamesOf(apiClasses);
+  // live classes can arrive after mount — keep the selection inside the list
+  const activeCls = classList.includes(cls) ? cls : classList[0] ?? "";
+  const sectionList = sectionsOf(apiClasses, activeCls);
+  const activeSec = sectionList.includes(sec) ? sec : sectionList[0] ?? "";
 
   const meta = audiences.find((a) => a.id === audience)!;
   const target =
     audience === "Class"
-      ? cls
+      ? activeCls
       : audience === "Section"
-        ? `${cls} – ${sec}`
+        ? `${activeCls} – ${activeSec}`
         : audience === "Entire School"
           ? "All classes & sections"
           : meta.hint;
 
   const publish = () => {
     if (!title.trim() || !body.trim()) return;
+    if ((audience === "Class" || audience === "Section") && !activeCls) return;
     onPublish({
       title: title.trim(),
       body: body.trim(),
@@ -149,7 +156,7 @@ function ComposeModal({
       footer={
         <>
           <button className="btn btn-outline" onClick={onClose}>Cancel</button>
-          <button className="btn btn-primary" onClick={publish} disabled={!title.trim() || !body.trim()}>
+          <button className="btn btn-primary" onClick={publish} disabled={!title.trim() || !body.trim() || ((audience === "Class" || audience === "Section") && !activeCls)}>
             <Icon name="mega" size={16} />
             {push ? "Publish & push notification" : "Publish notice"}
           </button>
@@ -179,8 +186,9 @@ function ComposeModal({
         <div className="form-row">
           <div className="field">
             <label className="label">Class</label>
-            <select className="select" value={cls} onChange={(e) => setCls(e.target.value)}>
-              {CLASSES.map((c) => <option key={c}>{c}</option>)}
+            <select className="select" value={activeCls} onChange={(e) => setCls(e.target.value)}>
+              {classList.map((c) => <option key={c}>{c}</option>)}
+              {classList.length === 0 && <option value="">No classes yet</option>}
             </select>
           </div>
           {audience === "Section" && (
@@ -188,10 +196,10 @@ function ComposeModal({
               <label className="label">Section</label>
               <select
                 className="select"
-                value={sec}
+                value={activeSec}
                 onChange={(e) => setSec(e.target.value)}
               >
-                {(sectionOptions(cls).length ? sectionOptions(cls) : [""]).map((c) => (
+                {(sectionList.length ? sectionList : [""]).map((c) => (
                   <option key={c || "none"} value={c}>{c || "No sections"}</option>
                 ))}
               </select>

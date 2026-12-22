@@ -4,76 +4,138 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import {
-  applications as seedApps,
-  attendance as seedAttendance,
+  BRANDING,
   classLabel,
-  classSections as seedClasses,
-  demoParentChildren,
-  demoStudentId,
-  demoUsers,
-  marks as seedMarks,
-  seedNotices,
-  payments as seedPayments,
-  seedNotifications,
-  students as seedStudents,
   type AppNotification,
   type Application,
   type AttendanceRow,
   type ClassRow,
+  type Exam,
   type Mark,
   type Notice,
   type Payment,
   type Role,
   type Student,
+  type Teacher,
 } from "../data/db";
 import { devSignIn, getCurrentIdentity, type ApiIdentity } from "../api/auth";
+import { apiGet, apiPatch, apiPost, apiPut, setAccessToken } from "../api/client";
+import {
+  applicationTransition,
+  audiencesFromCompose,
+  classTeacherNames,
+  mapApplication,
+  mapAttendanceStatus,
+  mapChildResults,
+  mapClassRows,
+  mapExam,
+  mapInvoice,
+  mapNotification,
+  mapNotice,
+  mapSessions,
+  mapSheetMarks,
+  mapStudent,
+  mapTeacher,
+  attendanceApi,
+  priorityApi,
+  type ApiClass,
+  type ApiExam,
+  type ApiSchool,
+  type ApiSheet,
+  type ApiStudent,
+  type ApiTeacher,
+} from "../api/mappers";
 import { getSupabaseClient, isAuthConfigured } from "../lib/supabase";
 
 /* ---------------------------------------------------------
-   Storage helpers
+   Storage helpers — only the dev token lives in the browser.
+   Every list below is fetched from the API; nothing is cached.
 --------------------------------------------------------- */
-const KEY = "school-erp-v3";
-/** Where the locally issued dev token lives between page loads. */
 const DEV_TOKEN_KEY = "school-erp-dev-token";
+/** previous releases persisted seed data here — drop it on boot */
+const LEGACY_KEY = "school-erp-v3";
 
-type Persisted = {
-  role: Role | null;
+export type SchoolView = {
+  name: string;
+  session: string;
+  currency: string;
+  logo: string | null;
+  logoPlaceholder: string;
+  address: string;
+  phone: string;
+  email: string;
+};
+
+/** Branding fallback until `/academics/setup` resolves. */
+const SCHOOL_FALLBACK = {
+  name: BRANDING.shortName,
+  currency: "INR",
+  address: BRANDING.address,
+  phone: BRANDING.phone,
+  email: BRANDING.email,
+  logo: BRANDING.logo,
+  logoPlaceholder: BRANDING.logoPlaceholder,
+};
+
+export type FeeStructureView = {
+  id: string;
+  className: string;
+  name: string;
+  items: { label: string; amount: number }[];
+  total: number;
+};
+
+/** Attendance register scope — the API keys sessions by class+section+year. */
+export type AttendanceScope = { classId: string; sectionId: string; academicYearId: string };
+
+type DataState = {
+  status: "idle" | "loading" | "ready" | "error";
+  error: string | null;
+  school: SchoolView;
+  classes: ClassRow[];
+  apiClasses: ApiClass[];
+  subjects: { id: string; name: string }[];
+  currentYearId: string;
+  students: Student[];
+  teachers: Teacher[];
+  exams: Exam[];
+  marks: Mark[];
+  sheets: ApiSheet[];
+  attendance: AttendanceRow[];
+  payments: Payment[];
+  feeStructures: FeeStructureView[];
   notices: Notice[];
   notifications: AppNotification[];
   apps: Application[];
-  attendance: AttendanceRow[];
-  classes: ClassRow[];
-  marks: Mark[];
-  payments: Payment[];
-  students: Student[];
+  children: Student[];
 };
 
-const initial: Persisted = {
-  role: null,
-  notices: seedNotices,
-  notifications: seedNotifications,
-  apps: seedApps,
-  attendance: seedAttendance,
-  classes: seedClasses,
-  marks: seedMarks,
-  payments: seedPayments,
-  students: seedStudents,
-};
-
-function load(): Persisted {
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return initial;
-    const parsed = JSON.parse(raw) as Partial<Persisted>;
-    return { ...initial, ...parsed };
-  } catch {
-    return initial;
-  }
-}
+const emptyData = (): DataState => ({
+  status: "idle",
+  error: null,
+  school: { ...SCHOOL_FALLBACK, session: "—" },
+  classes: [],
+  apiClasses: [],
+  subjects: [],
+  currentYearId: "",
+  students: [],
+  teachers: [],
+  exams: [],
+  marks: [],
+  sheets: [],
+  attendance: [],
+  payments: [],
+  feeStructures: [],
+  notices: [],
+  notifications: [],
+  apps: [],
+  children: [],
+});
 
 /* ---------------------------------------------------------
    Context
@@ -88,27 +150,39 @@ type Ctx = {
   signIn: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
 
+  /* live data — fetched from the API after sign-in */
+  dataStatus: DataState["status"];
+  dataError: string | null;
+  refresh: () => Promise<void>;
+  school: SchoolView;
   students: Student[];
+  teachers: Teacher[];
+  classes: ClassRow[];
+  /** raw setup classes — id lookups for mutations (assignments, enrollment) */
+  apiClasses: ApiClass[];
+  /** the active academic year — every scoped write needs it */
+  currentYearId: string;
+  subjects: { id: string; name: string }[];
+  exams: Exam[];
+  marks: Mark[];
+  attendance: AttendanceRow[];
+  payments: Payment[];
+  feeStructures: FeeStructureView[];
   notices: Notice[];
   notifications: AppNotification[];
   apps: Application[];
-  attendance: AttendanceRow[];
-  classes: ClassRow[];
-  marks: Mark[];
-  payments: Payment[];
+  children: Student[];
 
-  publishNotice: (n: Omit<Notice, "id" | "date" | "author" | "authorRole">) => void;
-  markNoticeRead: (id: string) => void;
-  markAllNoticesRead: () => void;
-  toggleNotifRead: (id: string) => void;
-  markAllNotifsRead: () => void;
+  publishNotice: (n: Omit<Notice, "id" | "date" | "author" | "authorRole">) => Promise<void>;
+  toggleNotifRead: (id: string) => Promise<void>;
+  markAllNotifsRead: () => Promise<void>;
 
-  setAttendance: (rows: { studentId: string; date: string; status: AttendanceRow["status"] }[]) => void;
-  saveMarks: (rows: Mark[]) => void;
-  addStudent: (s: Omit<Student, "id" | "admNo" | "photoClass">) => void;
-  decideApplication: (id: string, status: Application["status"]) => void;
-  addPayment: (p: Omit<Payment, "id" | "receiptNo">) => void;
-  assignClassTeacher: (classId: string, teacherName: string) => void;
+  saveAttendance: (scope: AttendanceScope, rows: { studentId: string; date: string; status: AttendanceRow["status"] }[]) => Promise<void>;
+  saveMarks: (rows: Mark[]) => Promise<void>;
+  addStudent: (s: Omit<Student, "id" | "admNo" | "photoClass">) => Promise<void>;
+  decideApplication: (id: string, status: Application["status"]) => Promise<void>;
+  addPayment: (invoiceId: string, p: { amount: number; method: string; receiptNumber?: string }) => Promise<void>;
+  assignClassTeacher: (teacherId: string, row: ClassRow) => Promise<void>;
 
   toasts: Toast[];
   toast: (text: string) => void;
@@ -133,19 +207,25 @@ function portalRole(identity: ApiIdentity): Role {
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<Persisted>(load);
+  const [data, setData] = useState<DataState>(emptyData);
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [auth, setAuth] = useState<AuthState>(() => isAuthConfigured
-    ? { status: "loading", role: null, identity: null, error: null }
-    : { status: "unauthenticated", role: null, identity: null, error: null });
+  const [auth, setAuth] = useState<AuthState>({
+    // Start in "loading" in both modes: a deep-link reload must stay on its
+    // URL while the stored token is being restored, not bounce through /login.
+    status: "loading",
+    role: null,
+    identity: null,
+    error: null,
+  });
+  const loadingFor = useRef<string | null>(null);
 
   useEffect(() => {
     try {
-      localStorage.setItem(KEY, JSON.stringify(state));
+      localStorage.removeItem(LEGACY_KEY);
     } catch {
-      /* quota — ignore */
+      /* private mode — ignore */
     }
-  }, [state]);
+  }, []);
 
   const toast = useCallback((text: string) => {
     const id = Date.now() + Math.random();
@@ -153,9 +233,200 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
   }, []);
 
-  const patch = useCallback((fn: (s: Persisted) => Persisted) => setState((s) => fn(s)), []);
+  /* ------------------------- data loading ------------------------- */
+
+  const refresh = useCallback(async () => {
+    const identity = auth.identity;
+    const role = auth.role;
+    if (!identity || !role) return;
+
+    setData((s) => ({ ...s, status: "loading", error: null }));
+    try {
+      // setup and the role's list fetches are independent — run them together
+      const setupPromise = apiGet<ApiSchool>("/academics/setup");
+
+      const can = (p: string) => identity.permissions.includes(p);
+
+      const base: Promise<[string, unknown]>[] = [
+        apiGet("/notices?limit=100").then((d) => ["notices", d] as [string, unknown]),
+        apiGet("/notifications?limit=100").then((d) => ["notifications", d] as [string, unknown]),
+      ];
+
+      if (role === "admin") {
+        if (can("ADMIN_STUDENT_VIEW")) base.push(apiGet("/students?limit=100").then((d) => ["students", d] as [string, unknown]));
+        if (can("TEACHERS_MANAGE")) base.push(apiGet("/teachers").then((d) => ["teachers", d] as [string, unknown]));
+        if (can("ADMIN_ADMISSIONS_MANAGE")) base.push(apiGet("/admissions?limit=100").then((d) => ["apps", d] as [string, unknown]));
+        if (can("ADMIN_FEES_MANAGE")) {
+          base.push(apiGet("/fees/invoices?limit=100").then((d) => ["payments", d] as [string, unknown]));
+          base.push(apiGet("/fees/structures?limit=100").then((d) => ["structures", d] as [string, unknown]));
+        }
+        base.push(apiGet("/attendance/sessions?limit=100").then((d) => ["sessions", d] as [string, unknown]));
+        base.push(apiGet("/exams?limit=100").then((d) => ["exams", d] as [string, unknown]));
+      } else if (role === "teacher") {
+        base.push(apiGet<ApiTeacher>("/teachers/me").then((d) => ["me", d] as [string, unknown]));
+        base.push(apiGet("/exams?limit=100").then((d) => ["exams", d] as [string, unknown]));
+      } else {
+        // parent — only guardian-linked children and their own scope
+        base.push(apiGet("/children").then((d) => ["children", d] as [string, unknown]));
+        base.push(apiGet("/fees").then((d) => ["payments", d] as [string, unknown]));
+        base.push(apiGet("/attendance/children").then((d) => ["childAttendance", d] as [string, unknown]));
+        base.push(apiGet("/results/children").then((d) => ["childResults", d] as [string, unknown]));
+      }
+
+      const [setup, results] = await Promise.all([setupPromise, Promise.all(base)]);
+      const bag = new Map<string, unknown>(results);
+      const currentYear =
+        setup.academicYears.find((y) => y.isCurrent && y.status === "ACTIVE") ??
+        setup.academicYears[0];
+
+      /* ---- academics → class rows ---- */
+      let apiTeachers = (bag.get("teachers") as ApiTeacher[] | undefined) ?? [];
+      let me: ApiTeacher | undefined;
+      if (role === "teacher") {
+        me = bag.get("me") as ApiTeacher;
+        apiTeachers = [me];
+      }
+      const classes = mapClassRows(setup.classes, classTeacherNames(apiTeachers));
+
+      /* ---- students ---- */
+      // teacher: rosters + attendance sessions only need `me`, so start both now
+      const teacherRosters =
+        role === "teacher" && me ? loadTeacherRosters(me, setup, currentYear?.id ?? "") : null;
+      const teacherSessions =
+        role === "teacher" && me ? loadTeacherSessions(me, currentYear?.id ?? "") : null;
+      let students: Student[] = [];
+      if (role === "admin") {
+        const payload = bag.get("students") as { items: ApiStudent[] } | undefined;
+        students = (payload?.items ?? []).map(mapStudent);
+      } else if (role === "teacher") {
+        /* teachers only ever see the roster of their own sections */
+        students = teacherRosters ? await teacherRosters : [];
+      } else {
+        students = (bag.get("children") as ApiStudent[] | undefined)?.map(mapStudent) ?? [];
+      }
+
+      /* ---- exams + sheets + marks ---- */
+      let exams: Exam[] = [];
+      let sheets: ApiSheet[] = [];
+      let marks: Mark[] = [];
+      const examPayload = bag.get("exams") as { items: ApiExam[] } | undefined;
+      if (examPayload) {
+        const examRows = examPayload.items;
+        const sheetLists = await Promise.all(
+          examRows.map((e) => apiGet<ApiSheet[]>(`/exams/${e.id}/sheets`).catch(() => [] as ApiSheet[])),
+        );
+        sheets = sheetLists.flat();
+        exams = examRows.map((e) => mapExam(e, sheets.filter((s) => s.examId === e.id)));
+        marks = mapSheetMarks(sheets);
+      }
+
+      /* ---- parent extras ---- */
+      let children: Student[] = [];
+      let attendance: AttendanceRow[] = [];
+      if (role === "parent") {
+        children = students;
+        const childRows = bag.get("childAttendance") as
+          | { recent?: { date: string; status: string }[]; studentId: string }[]
+          | undefined;
+        attendance = (childRows ?? []).flatMap((row) =>
+          (row.recent ?? []).map((r) => ({
+            studentId: row.studentId,
+            date: r.date.slice(0, 10),
+            status: mapAttendanceStatus(r.status),
+          })),
+        );
+        const childResults = bag.get("childResults") as Parameters<typeof mapChildResults>[0] | undefined;
+        if (childResults) {
+          const mapped = mapChildResults(childResults);
+          exams = mapped.exams;
+          marks = mapped.marks;
+        }
+      }
+      if (role === "teacher" || role === "admin") {
+        const sessionPayload = bag.get("sessions") as { items?: Parameters<typeof mapSessions>[0] } | undefined;
+        if (sessionPayload?.items) attendance = mapSessions(sessionPayload.items);
+        if (role === "teacher" && teacherSessions) {
+          attendance = await teacherSessions;
+        }
+      }
+
+      /* ---- notices / notifications / apps / fees ---- */
+      const noticePayload = bag.get("notifications") !== undefined
+        ? (bag.get("notices") as { items: Parameters<typeof mapNotice>[0][] } | undefined)
+        : undefined;
+      const classById = new Map(setup.classes.flatMap((c) => [[c.id, c.name] as const, ...c.sections.map((s) => [s.id, `${c.name} – ${s.name}`] as const)]));
+      const sectionById = classById;
+      const notices = (noticePayload?.items ?? []).map((n) =>
+        mapNotice(n, { classById, sectionById, viewerId: identity.id, viewerName: identity.displayName ?? identity.email }),
+      );
+
+      const notifPayload = bag.get("notifications") as
+        | { items: Parameters<typeof mapNotification>[0][] }
+        | undefined;
+      const notifications = (notifPayload?.items ?? []).map(mapNotification);
+
+      const apps = ((bag.get("apps") as { items: Parameters<typeof mapApplication>[0][] } | undefined)?.items ?? [])
+        .map(mapApplication);
+
+      let payments: Payment[] = [];
+      if (role === "parent") {
+        payments = ((bag.get("payments") as ApiInvoiceLike[] | undefined) ?? []).map(mapInvoice as never);
+      } else {
+        payments = ((bag.get("payments") as { items: ApiInvoiceLike[] } | undefined)?.items ?? [])
+          .map(mapInvoice as never);
+      }
+
+      const feeStructures = ((bag.get("structures") as { items: ApiStructureLike[] } | undefined)?.items ?? []).map(
+        (s) => ({
+          id: s.id,
+          className: s.class?.name ?? "—",
+          name: s.name,
+          items: (s.items ?? []).map((i) => ({ label: i.label, amount: Number(i.amount) })),
+          total: (s.items ?? []).reduce((a, i) => a + Number(i.amount), 0),
+        }),
+      );
+
+      setData((s) => ({
+        ...s,
+        status: "ready",
+        error: null,
+        school: {
+          ...SCHOOL_FALLBACK,
+          name: setup.name || SCHOOL_FALLBACK.name,
+          session: currentYear?.name ?? "—",
+          currency: setup.currency,
+        },
+        classes,
+        apiClasses: setup.classes,
+        subjects: setup.subjects.filter((x) => x.status === "ACTIVE").map((x) => ({ id: x.id, name: x.name })),
+        currentYearId: currentYear?.id ?? "",
+        students,
+        teachers: apiTeachers.map(mapTeacher),
+        exams,
+        marks,
+        sheets,
+        attendance,
+        payments,
+        feeStructures,
+        notices,
+        notifications,
+        apps,
+        children,
+      }));
+    } catch (error) {
+      console.error("[refresh] failed to load school data:", error);
+      setData((s) => ({
+        ...s,
+        status: "error",
+        error: error instanceof Error ? error.message : "Unable to load school data.",
+      }));
+    }
+  }, [auth.identity, auth.role]);
+
+  /* ------------------------- auth wiring ------------------------- */
 
   const loadIdentity = useCallback(async (accessToken: string) => {
+    setAccessToken(accessToken);
     const identity = await getCurrentIdentity(accessToken);
     setAuth({ status: "authenticated", role: portalRole(identity), identity, error: null });
   }, []);
@@ -176,22 +447,255 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     // Dev mode: restore the locally issued token, or start signed out.
     const token = localStorage.getItem(DEV_TOKEN_KEY);
-    if (!token) return;
+    if (!token) {
+      setAuth({ status: "unauthenticated", role: null, identity: null, error: null });
+      return;
+    }
     loadIdentity(token).catch((identityError: unknown) => {
-      localStorage.removeItem(DEV_TOKEN_KEY);
-      setAuth({ status: "unauthenticated", role: null, identity: null, error: identityError instanceof Error ? identityError.message : "Your session expired. Please sign in again." });
+      // Keep the stored token: a transient failure (network blip, rate limit)
+      // must not destroy the session — the next reload retries it, and a real
+      // sign-in simply overwrites it.
+      setAccessToken(null);
+      setAuth({
+        status: "unauthenticated",
+        role: null,
+        identity: null,
+        error: identityError instanceof Error ? identityError.message : "Your session could not be restored. Please sign in again.",
+      });
     });
   }, [loadIdentity]);
 
+  // Fetch every list once per signed-in identity (StrictMode may run twice).
+  useEffect(() => {
+    if (auth.status !== "authenticated" || !auth.identity) return;
+    if (loadingFor.current === auth.identity.id) return;
+    loadingFor.current = auth.identity.id;
+    void refresh();
+  }, [auth.status, auth.identity, refresh]);
+
+  /* ------------------------- mutations ------------------------- */
+
+  const publishNotice = useCallback(async (n: Omit<Notice, "id" | "date" | "author" | "authorRole">) => {
+    const classByName = new Map(data.apiClasses.map((c) => [c.name, c.id]));
+    const sectionByLabel = new Map(
+      data.apiClasses.flatMap((c) => c.sections.map((s) => [`${c.name} – ${s.name}`, s.id] as const)),
+    );
+    try {
+      const created = await apiPost<{ id: string }>("/notices", {
+        title: n.title,
+        body: n.body,
+        priority: priorityApi[n.priority],
+        audiences: audiencesFromCompose(n.audience, n.target, classByName, sectionByLabel),
+      });
+      // Create lands as DRAFT — publish so the audience actually sees it
+      // (publishing fans the notice out as notifications to the audience).
+      await apiPost(`/notices/${created.id}/publish`, { status: "PUBLISHED" });
+      toast(n.push ? "Notice published & push notification sent" : "Notice published");
+      await refresh();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Unable to publish notice.");
+    }
+  }, [data.apiClasses, refresh, toast]);
+
+  const toggleNotifRead = useCallback(async (id: string) => {
+    try {
+      await apiPost(`/notifications/${id}/read`);
+      setData((s) => ({
+        ...s,
+        notifications: s.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)),
+      }));
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Unable to update notification.");
+    }
+  }, [toast]);
+
+  const markAllNotifsRead = useCallback(async () => {
+    try {
+      await apiPost("/notifications/read-all");
+      setData((s) => ({ ...s, notifications: s.notifications.map((n) => ({ ...n, read: true })) }));
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Unable to update notifications.");
+    }
+  }, [toast]);
+
+  const saveAttendance = useCallback(async (
+    scope: AttendanceScope,
+    rows: { studentId: string; date: string; status: AttendanceRow["status"] }[],
+  ) => {
+    if (rows.length === 0) return;
+    try {
+      const date = rows[0].date;
+      const existing = await apiGet<{ items: { id: string; sectionId: string; date: string }[] }>(
+        `/attendance/sessions?sectionId=${scope.sectionId}&date=${date}&limit=10`,
+      );
+      const match = existing.items.find((s) => s.date.slice(0, 10) === date);
+      const records = rows.map((r) => ({ studentId: r.studentId, status: attendanceApi(r.status) }));
+      if (match) {
+        await apiPatch(`/attendance/sessions/${match.id}`, { records });
+      } else {
+        await apiPost("/attendance/sessions", { ...scope, date, records });
+      }
+      toast("Attendance saved");
+      const sessions = await apiGet<{ items: Parameters<typeof mapSessions>[0] }>("/attendance/sessions?limit=100");
+      setData((s) => ({ ...s, attendance: mapSessions(sessions.items) }));
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Unable to save attendance.");
+      throw error;
+    }
+  }, [toast]);
+
+  const saveMarks = useCallback(async (rows: Mark[]) => {
+    if (rows.length === 0) {
+      toast("Enter at least one mark first");
+      return;
+    }
+    try {
+      // One PUT per sheet: group the flat rows by (exam, subject) → sheet.
+      const bySheet = new Map<string, { studentId: string; marksObtained: number }[]>();
+      for (const row of rows) {
+        const sheet = data.sheets.find(
+          (s) => s.examId === row.examId && s.subject.name === row.subject,
+        );
+        if (!sheet) continue;
+        const list = bySheet.get(sheet.id) ?? [];
+        list.push({ studentId: row.studentId, marksObtained: row.marks });
+        bySheet.set(sheet.id, list);
+      }
+      if (bySheet.size === 0) {
+        toast("No open mark sheet for those rows");
+        return;
+      }
+      for (const [sheetId, marks] of bySheet) {
+        await apiPut(`/exams/sheets/${sheetId}/marks`, { marks });
+      }
+      toast("Marks saved & published");
+      // Reload sheets so summaries/grades reflect the write.
+      const sheets = await Promise.all(
+        data.exams.map((e) => apiGet<ApiSheet[]>(`/exams/${e.id}/sheets`).catch(() => [] as ApiSheet[])),
+      );
+      const flat = sheets.flat();
+      setData((s) => ({ ...s, sheets: flat, marks: mapSheetMarks(flat) }));
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Unable to save marks.");
+      throw error;
+    }
+  }, [data.sheets, data.exams, toast]);
+
+  const addStudent = useCallback(async (s: Omit<Student, "id" | "admNo" | "photoClass">) => {
+    try {
+      const [firstName, ...rest] = s.name.trim().split(/\s+/);
+      const classId = data.apiClasses.find((c) => c.name === s.className)?.id;
+      const sectionId = data.apiClasses
+        .find((c) => c.name === s.className)
+        ?.sections.find((x) => x.name === s.section)?.id;
+      await apiPost("/students", {
+        admissionNumber: `ADM-${Date.now().toString().slice(-8)}`,
+        firstName: firstName ?? "Student",
+        lastName: rest.join(" ") || firstName || "Student",
+        gender: s.gender === "Female" ? "FEMALE" : s.gender === "Male" ? "MALE" : "OTHER",
+        dateOfBirth: s.dob || undefined,
+        bloodGroup: s.bloodGroup && s.bloodGroup !== "—" ? s.bloodGroup : undefined,
+        phone: s.phone && s.phone !== "—" ? s.phone : undefined,
+        address: s.address && s.address !== "—" ? s.address : undefined,
+        admissionDate: s.admissionDate || undefined,
+        status: "ACTIVE",
+        enrollment:
+          classId && sectionId && data.currentYearId
+            ? { academicYearId: data.currentYearId, classId, sectionId, rollNumber: String(s.roll || undefined) }
+            : undefined,
+      });
+      toast("Student record created");
+      const payload = await apiGet<{ items: ApiStudent[] }>("/students?limit=100");
+      setData((st) => ({ ...st, students: payload.items.map(mapStudent) }));
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Unable to create student.");
+      throw error;
+    }
+  }, [data.apiClasses, data.currentYearId, toast]);
+
+  const decideApplication = useCallback(async (id: string, status: Application["status"]) => {
+    try {
+      await apiPost(`/admissions/${id}/transition`, { status: applicationTransition[status] });
+      toast(`Application marked ${status}`);
+      const payload = await apiGet<{ items: Parameters<typeof mapApplication>[0][] }>("/admissions?limit=100");
+      setData((s) => ({ ...s, apps: payload.items.map(mapApplication) }));
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Unable to update application.");
+      throw error;
+    }
+  }, [toast]);
+
+  const addPayment = useCallback(async (
+    invoiceId: string,
+    p: { amount: number; method: string; receiptNumber?: string },
+  ) => {
+    try {
+      const methodMap: Record<string, string> = {
+        Cash: "CASH", UPI: "UPI", Card: "CARD", "Bank Transfer": "BANK_TRANSFER",
+      };
+      await apiPost(`/fees/invoices/${invoiceId}/payments`, {
+        amount: p.amount,
+        method: methodMap[p.method] ?? "CASH",
+        receiptNumber: p.receiptNumber || undefined,
+      });
+      toast("Payment recorded & receipt generated");
+      const payload = await apiGet<{ items: Parameters<typeof mapInvoice>[0][] }>("/fees/invoices?limit=100");
+      setData((s) => ({ ...s, payments: payload.items.map(mapInvoice) }));
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Unable to record payment.");
+      throw error;
+    }
+  }, [toast]);
+
+  const assignClassTeacher = useCallback(async (teacherId: string, row: ClassRow) => {
+    try {
+      const cls = data.apiClasses.find((c) => c.name === row.className);
+      const sectionId = row.section
+        ? cls?.sections.find((s) => s.name === row.section)?.id
+        : cls?.id;
+      if (!cls || !sectionId || !data.currentYearId) throw new Error("Class not found.");
+      // the class's first subject — assignments are keyed by subject
+      const subjectId = data.subjects[0]?.id;
+      if (!subjectId) throw new Error("No subject configured for this school.");
+
+      // replace: stand the previous class teacher down first
+      const current = (await apiGet<ApiTeacher[]>("/teachers")).find((t) =>
+        (t.assignments ?? []).some(
+          (a) => a.isClassTeacher && a.status === "ACTIVE" && a.section?.id === sectionId,
+        ),
+      );
+      if (current) {
+        const stale = (current.assignments ?? []).find(
+          (a) => a.isClassTeacher && a.status === "ACTIVE" && a.section?.id === sectionId,
+        );
+        if (stale) await apiPatch(`/teachers/assignments/${stale.id}`, { status: "INACTIVE" });
+      }
+      await apiPost(`/teachers/${teacherId}/assignments`, {
+        academicYearId: data.currentYearId,
+        classId: cls.id,
+        sectionId,
+        subjectId,
+        isClassTeacher: true,
+      });
+      const teacherName = data.teachers.find((t) => t.id === teacherId)?.name ?? "Teacher";
+      toast(`${teacherName} assigned to ${classLabel(row.className, row.section)} · notification sent`);
+      const list = await apiGet<ApiTeacher[]>("/teachers");
+      setData((s) => ({ ...s, teachers: list.map(mapTeacher) }));
+      const setup = await apiGet<ApiSchool>("/academics/setup");
+      setData((s) => ({
+        ...s,
+        classes: mapClassRows(setup.classes, classTeacherNames(list)),
+      }));
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Unable to assign class teacher.");
+      throw error;
+    }
+  }, [data.apiClasses, data.currentYearId, data.subjects, data.teachers, toast]);
+
+  /* ------------------------- value ------------------------- */
+
   const value = useMemo<Ctx>(() => {
     const role = auth.role;
-    const visibleNotices = role
-      ? state.notices.filter((n) => n.forRoles.includes(role))
-      : [];
-    const visibleNotifs = role
-      ? state.notifications.filter((n) => n.forRoles.includes(role))
-      : [];
-
     return {
       role,
       authStatus: auth.status,
@@ -200,9 +704,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       signIn: async (email, password) => {
         if (isAuthConfigured) {
           const supabase = getSupabaseClient();
-          const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-          if (error || !data.session) throw new Error(error?.message ?? "Unable to sign in.");
-          await loadIdentity(data.session.access_token);
+          const { data: result, error } = await supabase.auth.signInWithPassword({ email, password });
+          if (error || !result.session) throw new Error(error?.message ?? "Unable to sign in.");
+          await loadIdentity(result.session.access_token);
           return;
         }
         // Dev mode: the backend validates the shared password and issues the
@@ -213,166 +717,61 @@ export function AppProvider({ children }: { children: ReactNode }) {
           await loadIdentity(accessToken);
         } catch (identityError) {
           localStorage.removeItem(DEV_TOKEN_KEY);
+          setAccessToken(null);
           throw identityError;
         }
       },
       logout: async () => {
         if (isAuthConfigured) await getSupabaseClient().auth.signOut();
         else localStorage.removeItem(DEV_TOKEN_KEY);
+        setAccessToken(null);
+        loadingFor.current = null;
+        setData(emptyData());
         setAuth({ status: "unauthenticated", role: null, identity: null, error: null });
       },
 
-      students: state.students,
-      notices: visibleNotices,
-      notifications: visibleNotifs,
-      apps: state.apps,
-      attendance: state.attendance,
-      classes: state.classes,
-      marks: state.marks,
-      payments: state.payments,
+      dataStatus: data.status,
+      dataError: data.error,
+      refresh,
+      school: data.school,
+      students: data.students,
+      teachers: data.teachers,
+      classes: data.classes,
+      apiClasses: data.apiClasses,
+      currentYearId: data.currentYearId,
+      subjects: data.subjects,
+      exams: data.exams,
+      marks: data.marks,
+      attendance: data.attendance,
+      payments: data.payments,
+      feeStructures: data.feeStructures,
+      notices: data.notices,
+      notifications: data.notifications,
+      apps: data.apps,
+      children: data.children,
 
-      publishNotice: (n) => {
-        const now = new Date().toISOString();
-        const author =
-          role === "admin"
-            ? demoUsers.admin.name
-            : role === "teacher"
-              ? demoUsers.teacher.name
-              : demoUsers[role ?? "admin"].name;
-        const notice: Notice = {
-          ...n,
-          id: `N-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
-          date: now,
-          author,
-          authorRole: role ?? "admin",
-        };
-        const extra: AppNotification[] = n.push
-          ? [
-              {
-                id: `NT-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
-                title: n.title,
-                body: n.body.length > 130 ? n.body.slice(0, 127) + "…" : n.body,
-                kind: n.priority === "Urgent" ? "alert" : n.priority === "Important" ? "reminder" : "info",
-                date: now,
-                forRoles: n.forRoles,
-                read: false,
-              },
-            ]
-          : [];
-        patch((s) => ({
-          ...s,
-          notices: [notice, ...s.notices],
-          notifications: n.push ? [...extra, ...s.notifications] : s.notifications,
-        }));
-        toast(n.push ? "Notice published & push notification sent" : "Notice published");
-      },
-      markNoticeRead: () => undefined,
-      markAllNoticesRead: () => undefined,
-      toggleNotifRead: (id) =>
-        patch((s) => ({
-          ...s,
-          notifications: s.notifications.map((n) =>
-            n.id === id ? { ...n, read: !n.read } : n,
-          ),
-        })),
-      markAllNotifsRead: () =>
-        patch((s) => ({
-          ...s,
-          notifications: s.notifications.map((n) =>
-            (role && n.forRoles.includes(role) && !n.read) ? { ...n, read: true } : n,
-          ),
-        })),
-
-      setAttendance: (rows) => {
-        patch((s) => {
-          const map = new Map(
-            s.attendance.map((a) => [`${a.studentId}|${a.date}`, a]),
-          );
-          rows.forEach((r) => {
-            const k = `${r.studentId}|${r.date}`;
-            const prev = map.get(k);
-            if (prev) map.set(k, { ...prev, status: r.status });
-            else map.set(k, { ...r });
-          });
-          return { ...s, attendance: [...map.values()] };
-        });
-        toast("Attendance saved");
-      },
-      saveMarks: (rows) => {
-        patch((s) => {
-          const map = new Map(
-            s.marks.map((m) => [`${m.studentId}|${m.examId}|${m.subject}`, m]),
-          );
-          rows.forEach((m) => map.set(`${m.studentId}|${m.examId}|${m.subject}`, m));
-          return { ...s, marks: [...map.values()] };
-        });
-        toast("Marks saved & published");
-      },
-      addStudent: (s2) => {
-        patch((s) => ({
-          ...s,
-          students: [
-            {
-              ...s2,
-              id: `STU${1000 + s.students.length + 1}`,
-              admNo: `ADM-${2400 + s.students.length + 1}`,
-              photoClass: (s.students.length % 6) + 1,
-            },
-            ...s.students,
-          ],
-        }));
-        toast("Student record created");
-      },
-      decideApplication: (id, status) => {
-        patch((s) => ({
-          ...s,
-          apps: s.apps.map((a) => (a.id === id ? { ...a, status } : a)),
-        }));
-        toast(`Application marked ${status}`);
-      },
-      addPayment: (p) => {
-        patch((s) => ({
-          ...s,
-          payments: [
-            {
-              ...p,
-              id: `PAY-${Math.random().toString(36).slice(2, 7)}`,
-              receiptNo: `RCT-${20260 + s.payments.length + 1}`,
-            },
-            ...s.payments,
-          ],
-        }));
-        toast("Payment recorded & receipt generated");
-      },
-      assignClassTeacher: (classId, teacherName) => {
-        const row = state.classes.find((c) => c.id === classId);
-        const label = row ? classLabel(row.className, row.section) : classId;
-        patch((s) => ({
-          ...s,
-          classes: s.classes.map((c) =>
-            c.id === classId ? { ...c, classTeacher: teacherName } : c,
-          ),
-          notifications: [
-            {
-              id: `NT-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
-              title: `You have been assigned to ${label}`,
-              body: `${teacherName} is now the class teacher of ${label}.`,
-              kind: "info",
-              date: new Date().toISOString(),
-              forRoles: ["teacher"],
-              read: false,
-            },
-            ...s.notifications,
-          ],
-        }));
-        toast(`${teacherName} assigned to ${label} · notification sent`);
-      },
+      publishNotice,
+      toggleNotifRead,
+      markAllNotifsRead,
+      saveAttendance,
+      saveMarks,
+      addStudent,
+      decideApplication,
+      addPayment,
+      assignClassTeacher,
 
       toasts,
       toast,
-      reset: () => setState({ ...initial, role: null }),
+      reset: () => {
+        loadingFor.current = null;
+        setData(emptyData());
+      },
     };
-  }, [state, auth, toasts, toast, patch, loadIdentity]);
+  }, [
+    auth, data, refresh, toasts, toast, loadIdentity,
+    publishNotice, toggleNotifRead, markAllNotifsRead, saveAttendance,
+    saveMarks, addStudent, decideApplication, addPayment, assignClassTeacher,
+  ]);
 
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
 }
@@ -383,4 +782,76 @@ export function useApp() {
   return c;
 }
 
-export { demoParentChildren, demoStudentId, demoUsers };
+/* ------------------------- teacher loading ------------------------- */
+
+/** roster of every assigned section, flattened into context students */
+async function loadTeacherRosters(
+  me: ApiTeacher | undefined,
+  setup: ApiSchool,
+  academicYearId: string,
+): Promise<Student[]> {
+  if (!me || !academicYearId) return [];
+  const sections = [...new Set((me.assignments ?? []).filter((a) => a.status === "ACTIVE").map((a) => a.sectionId))];
+  const rosters = await Promise.all(
+    sections.map((sectionId) =>
+      apiGet<{
+        students: { id: string; admissionNumber: string; fullName: string; rollNumber?: string | null }[];
+      }>(`/attendance/roster?sectionId=${sectionId}&academicYearId=${academicYearId}`).catch(() => null),
+    ),
+  );
+  const rows: Student[] = [];
+  rosters.forEach((roster, i) => {
+    if (!roster) return;
+    const assignment = (me.assignments ?? []).find((a) => a.sectionId === sections[i]);
+    const cls = setup.classes.find((c) => c.id === assignment?.classId);
+    const section = cls?.sections.find((s) => s.id === sections[i]);
+    for (const s of roster.students) {
+      rows.push({
+        id: s.id,
+        admNo: s.admissionNumber,
+        name: s.fullName,
+        className: cls?.name ?? "",
+        section: section?.name ?? "",
+        roll: Number(s.rollNumber ?? 0) || 0,
+        gender: "Other",
+        dob: "",
+        bloodGroup: "—",
+        phone: "—",
+        address: "—",
+        parentName: "—",
+        parentPhone: "—",
+        parentEmail: "—",
+        admissionDate: "",
+        status: "Active",
+        photoClass: 1,
+      });
+    }
+  });
+  return rows;
+}
+
+/** attendance history for the teacher's own sections */
+async function loadTeacherSessions(
+  me: ApiTeacher | undefined,
+  academicYearId: string,
+): Promise<AttendanceRow[]> {
+  if (!me || !academicYearId) return [];
+  const sections = [...new Set((me.assignments ?? []).map((a) => a.sectionId))];
+  const lists = await Promise.all(
+    sections.map((id) =>
+      apiGet<{ items: Parameters<typeof mapSessions>[0] }>(
+        `/attendance/sessions?sectionId=${id}&academicYearId=${academicYearId}&limit=100`,
+      ).catch(() => ({ items: [] as Parameters<typeof mapSessions>[0] })),
+    ),
+  );
+  return mapSessions(lists.flatMap((l) => l.items));
+}
+
+/* local structural types for fee payloads (kept out of mappers) */
+type ApiInvoiceLike = Parameters<typeof mapInvoice>[0];
+type ApiStructureLike = {
+  id: string;
+  name: string;
+  class?: { id: string; name: string };
+  items?: { id: string; label: string; amount: string }[];
+};

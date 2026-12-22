@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
-import { initials, inr, schoolStats } from "../data/db";
+import { initials, inr, BRANDING } from "../data/db";
+import { useApp } from "../store/AppContext";
 
 /* ---------------- Icons (inline SVG set) ---------------- */
 const paths: Record<string, string> = {
@@ -59,20 +60,21 @@ export function Icon({ name, size = 18 }: { name: keyof typeof paths | string; s
 /* ---------------- Building blocks ---------------- */
 
 /**
- * School logo. Point `schoolStats.logo` (or drop a file at `public/logo.png`)
+ * School logo. Point `BRANDING.logo` (or drop a file at `public/logo.png`)
  * to show the real image — until then the "Logo / Image 1" placeholder is
  * rendered at the same footprint, so the layout never shifts.
  */
 export function Logo({ size = 38, block = false }: { size?: number; block?: boolean }) {
   const [ok, setOk] = useState(true);
-  const src = schoolStats.logo ?? "/logo.png";
+  const { school } = useApp();
+  const src = BRANDING.logo ?? "/logo.png";
   const cls = `brand-logo${block ? " brand-logo-block" : ""}`;
   const box = { width: size, height: size, borderRadius: Math.round(size * 0.29) };
   if (ok) {
     return (
       <img
         src={src}
-        alt={`${schoolStats.name} logo`}
+        alt={`${school.name} logo`}
         className={cls}
         style={block ? { display: "block", width: "100%", height: 44, objectFit: "contain" } : { ...box, display: "block", objectFit: "cover" }}
         onError={() => setOk(false)}
@@ -83,11 +85,11 @@ export function Logo({ size = 38, block = false }: { size?: number; block?: bool
     <div
       className={`${cls} brand-logo-ph`}
       role="img"
-      aria-label={`${schoolStats.name} logo placeholder`}
-      title={schoolStats.logoPlaceholder}
+      aria-label={`${school.name} logo placeholder`}
+      title={BRANDING.logoPlaceholder}
       style={block ? undefined : box}
     >
-      {schoolStats.logoPlaceholder}
+      {BRANDING.logoPlaceholder}
     </div>
   );
 }

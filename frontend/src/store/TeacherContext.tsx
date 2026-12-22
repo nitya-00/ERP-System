@@ -2,31 +2,29 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from "react";
 import { useApp } from "./AppContext";
-import {
-  demoUsers,
-  teachers,
-  type AttendanceRow,
-  type ClassRow,
-  type Mark,
-} from "../data/db";
+import type { AttendanceRow, ClassRow, Mark, Teacher } from "../data/db";
 
 export type AttendanceStatus = AttendanceRow["status"];
 export type ContactStatus = "Not Contacted" | "Contacted";
 export type ContactLog = { status: ContactStatus; note: string };
 
-/* The signed-in demo teacher — the portal only ever shows their own classes. */
-export const me = teachers.find((t) => t.email === demoUsers.teacher.email) ?? teachers[0];
-
 type TeacherCtx = {
+  /**
+   * The signed-in teacher's staff record (from `GET /teachers/me`),
+   * `null` until the API has resolved. The portal only ever shows
+   * their own classes.
+   */
+  me: Teacher | null;
   /** class-first: the class every attendance / marks / timetable screen is scoped to */
   classId: string;
   setClassId: (id: string) => void;
-  /** only the classes assigned to this teacher */
+  /** only the class-sections assigned to this teacher */
   classes: ClassRow[];
 
   /* ---- attendance (live draft, committed with saveDay) ---- */
@@ -34,7 +32,7 @@ type TeacherCtx = {
   setStatus: (studentId: string, date: string, status: AttendanceStatus) => void;
   setMany: (studentIds: string[], date: string, status: AttendanceStatus) => void;
   isSaved: (date: string) => boolean;
-  saveDay: (rows: { studentId: string; date: string; status: AttendanceStatus }[]) => void;
+  saveDay: (rows: { studentId: string; date: string; status: AttendanceStatus }[]) => Promise<void>;
 
   /* ---- marks (live draft, committed with publishMarks) ---- */
   markOf: (studentId: string, examId: string, subject: string) => number | null;
@@ -45,9 +43,9 @@ type TeacherCtx = {
     value: string,
     max: number,
   ) => void;
-  publishMarks: (rows: Mark[]) => void;
+  publishMarks: (rows: Mark[]) => Promise<void>;
 
-  /* ---- parent contact log (mock/local state) ---- */
+  /* ---- parent contact log (local UI state) ---- */
   contactOf: (studentId: string) => ContactLog;
   markContacted: (studentId: string) => void;
   saveNote: (studentId: string, note: string) => void;
@@ -58,11 +56,34 @@ const TeacherCtx = createContext<TeacherCtx | null>(null);
 const key = (...parts: string[]) => parts.join("|");
 
 export function TeacherProvider({ children }: { children: ReactNode }) {
-  const { classes, attendance, marks, setAttendance, saveMarks, toast } = useApp();
+  const {
+    role,
+    teachers,
+    classes,
+    attendance,
+    marks,
+    apiClasses,
+    currentYearId,
+    saveAttendance,
+    saveMarks,
+    toast,
+  } = useApp();
 
-  const [classId, setClassId] = useState<string>(
-    () => classes.find((c) => me.classes.includes(c.className))?.id ?? classes[0]?.id ?? "",
+  /** the signed-in staff record — AppContext loads it from `/teachers/me` */
+  const me = role === "teacher" ? (teachers[0] ?? null) : null;
+
+  const myClasses = useMemo(
+    () => (me ? classes.filter((c) => me.classes.includes(c.className)) : []),
+    [classes, me],
   );
+
+  const [classId, setClassId] = useState<string>("");
+
+  // default to the first assigned section once the API has resolved
+  useEffect(() => {
+    if (!classId && myClasses.length > 0) setClassId(myClasses[0].id);
+  }, [classId, myClasses]);
+
   /* date -> { studentId: status } — pending register edits */
   const [dayEdits, setDayEdits] = useState<Record<string, Record<string, AttendanceStatus>>>({});
   /* "studentId|examId|subject" -> raw input value */
@@ -80,11 +101,6 @@ export function TeacherProvider({ children }: { children: ReactNode }) {
     marks.forEach((x) => m.set(key(x.studentId, x.examId, x.subject), x.marks));
     return m;
   }, [marks]);
-
-  const myClasses = useMemo(
-    () => classes.filter((c) => me.classes.includes(c.className)),
-    [classes],
-  );
 
   const statusOf = useCallback(
     (studentId: string, date: string) =>
@@ -107,18 +123,38 @@ export function TeacherProvider({ children }: { children: ReactNode }) {
   const isSaved = useCallback((date: string) => Object.keys(dayEdits[date] ?? {}).length === 0, [dayEdits]);
 
   const saveDay = useCallback(
-    (rows: { studentId: string; date: string; status: AttendanceStatus }[]) => {
+    async (rows: { studentId: string; date: string; status: AttendanceStatus }[]) => {
       if (rows.length === 0) return;
-      const date = rows[0].date;
-      setAttendance(rows);
-      setDayEdits((d) => {
-        if (!d[date]) return d;
-        const next = { ...d };
-        delete next[date];
-        return next;
-      });
+      const row = classes.find((c) => c.id === classId);
+      if (!row || !currentYearId) {
+        toast("Select a class first");
+        return;
+      }
+      const cls = apiClasses.find((c) => c.name === row.className);
+      const sectionId = row.section
+        ? cls?.sections.find((s) => s.name === row.section)?.id
+        : cls?.id;
+      if (!cls || !sectionId) {
+        toast("Class section not found");
+        return;
+      }
+      try {
+        await saveAttendance(
+          { classId: cls.id, sectionId, academicYearId: currentYearId },
+          rows,
+        );
+        setDayEdits((d) => {
+          const date = rows[0].date;
+          if (!d[date]) return d;
+          const next = { ...d };
+          delete next[date];
+          return next;
+        });
+      } catch {
+        /* saveAttendance already surfaced the error as a toast */
+      }
     },
-    [setAttendance],
+    [classes, classId, apiClasses, currentYearId, saveAttendance, toast],
   );
 
   const markOf = useCallback(
@@ -140,17 +176,21 @@ export function TeacherProvider({ children }: { children: ReactNode }) {
   );
 
   const publishMarks = useCallback(
-    (rows: Mark[]) => {
+    async (rows: Mark[]) => {
       if (rows.length === 0) {
         toast("Enter at least one mark first");
         return;
       }
-      saveMarks(rows);
-      setMarkEdits((m) => {
-        const next = { ...m };
-        rows.forEach((r) => delete next[key(r.studentId, r.examId, r.subject)]);
-        return next;
-      });
+      try {
+        await saveMarks(rows);
+        setMarkEdits((m) => {
+          const next = { ...m };
+          rows.forEach((r) => delete next[key(r.studentId, r.examId, r.subject)]);
+          return next;
+        });
+      } catch {
+        /* saveMarks already surfaced the error as a toast */
+      }
     },
     [saveMarks, toast],
   );
@@ -181,6 +221,7 @@ export function TeacherProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<TeacherCtx>(
     () => ({
+      me,
       classId,
       setClassId,
       classes: myClasses,
@@ -197,6 +238,7 @@ export function TeacherProvider({ children }: { children: ReactNode }) {
       saveNote,
     }),
     [
+      me,
       classId,
       myClasses,
       statusOf,

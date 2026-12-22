@@ -39,6 +39,11 @@ export function getTeacher(schoolId: string, id: string) {
   return getPrisma().teacher.findFirst({ where: { id, schoolId }, include: teacherInclude });
 }
 
+/** The signed-in user's own staff record — powers the teacher portal. */
+export function getTeacherByUserId(schoolId: string, userId: string) {
+  return getPrisma().teacher.findFirst({ where: { schoolId, userId }, include: teacherInclude });
+}
+
 export function findTeacherByEmployeeNumber(schoolId: string, employeeNumber: string) {
   return getPrisma().teacher.findFirst({ where: { schoolId, employeeNumber } });
 }

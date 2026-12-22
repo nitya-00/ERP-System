@@ -1,18 +1,20 @@
 import { useMemo, useState } from "react";
 import { useApp } from "../../store/AppContext";
-import { CLASSES, attendance, exams, fmtDate, gradeColor, gradeOf, inr, payments } from "../../data/db";
+import { fmtDate, gradeColor, gradeOf, inr } from "../../data/db";
+import { classNamesOf } from "../../api/mappers";
 import { Avatar, Badge, Card, Empty, Icon, Modal, PageHead, Person, Stat, statusTone } from "../../components/ui";
 
 const PASS = 33;
 
 export default function Students() {
-  const { students, classes, marks } = useApp();
+  const { students, classes, marks, exams, attendance, payments, apiClasses } = useApp();
   const [q, setQ] = useState("");
   const [cls, setCls] = useState("All classes");
   const [status, setStatus] = useState("All");
   const [openId, setOpenId] = useState<string | null>(null);
 
-  const examById = useMemo(() => new Map(exams.map((e) => [e.id, e])), []);
+  const classList = useMemo(() => classNamesOf(apiClasses), [apiClasses]);
+  const examById = useMemo(() => new Map(exams.map((e) => [e.id, e])), [exams]);
 
   /* attendance summary per student */
   const attSummary = useMemo(() => {
@@ -24,7 +26,7 @@ export default function Students() {
       m.set(a.studentId, c);
     });
     return m;
-  }, []);
+  }, [attendance]);
 
   /* latest completed-exam result per student */
   const examResult = useMemo(() => {
@@ -56,7 +58,7 @@ export default function Students() {
       exams
         .filter((e) => e.status === "Completed")
         .sort((a, b) => (a.to < b.to ? 1 : -1))[0],
-    [],
+    [exams],
   );
 
   const examSummary = useMemo(() => {
@@ -102,8 +104,8 @@ export default function Students() {
   const sExam = student ? examResult.get(student.id) : undefined;
   const sExamName = sExam ? examById.get(sExam.examId)?.name : undefined;
   const sPaid = payments
-    .filter((p) => p.studentId === openId && p.status === "Paid")
-    .reduce((a, b) => a + b.amount, 0);
+    .filter((p) => p.studentId === openId)
+    .reduce((a, b) => a + (b.paid ?? (b.status === "Paid" ? b.amount : 0)), 0);
 
   const attPct = (id: string) => {
     const a = attSummary.get(id);
@@ -182,7 +184,7 @@ export default function Students() {
         <div style={{ padding: "14px 20px", display: "flex", gap: 10, flexWrap: "wrap" }}>
           <select className="select" style={{ width: 170 }} value={cls} onChange={(e) => setCls(e.target.value)}>
             <option>All classes</option>
-            {CLASSES.map((c) => <option key={c}>{c}</option>)}
+            {classList.map((c) => <option key={c}>{c}</option>)}
           </select>
           <select className="select" style={{ width: 150 }} value={status} onChange={(e) => setStatus(e.target.value)}>
             <option>All</option>

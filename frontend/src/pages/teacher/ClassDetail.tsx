@@ -1,14 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useApp } from "../../store/AppContext";
-import { me, useTeacher } from "../../store/TeacherContext";
-import {
-  TEACHER_EXAMS,
-  classLabel,
-  fmtDate,
-  todayISO,
-  todayLong,
-} from "../../data/db";
+import { useTeacher } from "../../store/TeacherContext";
+import { classLabel, fmtDate, todayISO, todayLong } from "../../data/db";
 import {
   Badge,
   Bars,
@@ -25,8 +19,8 @@ import { HISTORY, classPct, dayCounts, historyOf, rosterOf, streakOf } from "./s
 
 export default function ClassDetail() {
   const { classId } = useParams();
-  const { students, classes, marks } = useApp();
-  const { setClassId, statusOf, contactOf, markContacted, saveNote } = useTeacher();
+  const { students, classes, marks, exams } = useApp();
+  const { me, setClassId, statusOf, contactOf, markContacted, saveNote } = useTeacher();
   const [contactId, setContactId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState("");
 
@@ -57,13 +51,16 @@ export default function ClassDetail() {
   const counts = dayCounts(roster, statusOf, today);
   const pct = classPct(roster, statusOf);
 
-  const exam = TEACHER_EXAMS[0];
-  const sheet = marks.filter(
-    (m) =>
-      m.examId === exam.id &&
-      m.subject === me.subject &&
-      roster.some((s) => s.id === m.studentId),
-  );
+  const exam = exams[0];
+  const subject = me?.subject ?? "";
+  const sheet = exam
+    ? marks.filter(
+        (m) =>
+          m.examId === exam.id &&
+          m.subject === subject &&
+          roster.some((s) => s.id === m.studentId),
+      )
+    : [];
   const avg = sheet.length
     ? Math.round(sheet.reduce((a, b) => a + b.marks, 0) / sheet.length)
     : 0;
@@ -127,11 +124,11 @@ export default function ClassDetail() {
           trend={pct >= 85 ? "up" : "down"}
         />
         <Stat
-          label={`${exam.name} avg`}
+          label={exam ? `${exam.name} avg` : "Exam average"}
           value={sheet.length ? avg : "—"}
           icon="star"
           tone="bg-violet"
-          foot={`${me.subject} · out of ${exam.maxMarks}`}
+          foot={exam ? `${subject} · out of ${exam.maxMarks}` : "No exam scheduled"}
         />
       </div>
 

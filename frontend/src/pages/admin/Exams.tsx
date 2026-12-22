@@ -1,29 +1,29 @@
 import { useMemo, useState } from "react";
 import { useApp } from "../../store/AppContext";
-import { exams, gradeColor, gradeOf, marks as seedMarks } from "../../data/db";
+import { gradeColor, gradeOf } from "../../data/db";
 import { Badge, Card, Empty, Icon, PageHead, Person, Stat, statusTone } from "../../components/ui";
 
 export default function Exams() {
-  const { marks, toast, students } = useApp();
-  const [examId, setExamId] = useState("EX-01");
+  const { exams, marks, toast, students } = useApp();
+  const [examId, setExamId] = useState("");
   const [q, setQ] = useState("");
 
   const exam = exams.find((e) => e.id === examId) ?? exams[0];
-  const classStudents = students.filter((s) => s.className === exam.className);
+  const classStudents = exam ? students.filter((s) => s.className === exam.className) : [];
 
   const rows = useMemo(
     () =>
       classStudents
         .filter((s) => s.name.toLowerCase().includes(q.toLowerCase()))
         .map((s) => {
-          const ms = marks.filter((m) => m.studentId === s.id && m.examId === exam.id);
+          const ms = marks.filter((m) => m.studentId === s.id && m.examId === exam?.id);
           const obtained = ms.reduce((a, b) => a + b.marks, 0);
           const total = ms.reduce((a, b) => a + b.max, 0);
           const pct = total ? Math.round((obtained / total) * 100) : 0;
           return { s, ms, obtained, total, pct, grade: gradeOf(pct) };
         })
         .sort((a, b) => b.pct - a.pct),
-    [classStudents, marks, exam.id, q],
+    [classStudents, marks, exam?.id, q],
   );
 
   const avg = rows.length ? Math.round(rows.reduce((a, b) => a + b.pct, 0) / rows.length) : 0;
@@ -50,18 +50,42 @@ export default function Exams() {
   const overall = useMemo(() => {
     const done = exams.filter((e) => e.status !== "Upcoming");
     const bySubject: Record<string, { got: number; max: number }> = {};
-    seedMarks.forEach((m) => {
+    marks.forEach((m) => {
       const ex = exams.find((e) => e.id === m.examId);
       if (!ex || !done.find((d) => d.id === ex.id)) return;
       bySubject[m.subject] ??= { got: 0, max: 0 };
       bySubject[m.subject].got += m.marks;
       bySubject[m.subject].max += m.max;
     });
-    return Object.entries(bySubject).map(([k, v]) => ({
-      subject: k,
-      pct: Math.round((v.got / v.max) * 100),
-    }));
-  }, []);
+    return Object.entries(bySubject)
+      .filter(([, v]) => v.max > 0)
+      .map(([k, v]) => ({
+        subject: k,
+        pct: Math.round((v.got / v.max) * 100),
+      }));
+  }, [exams, marks]);
+
+  if (!exam) {
+    return (
+      <>
+        <PageHead
+          title="Exams & Results"
+          desc="Create examinations, enter marks and publish report cards to parents."
+          actions={
+            <>
+              <button className="btn btn-outline" onClick={() => toast("Date sheet exported as PDF")}>
+                <Icon name="download" size={16} /> Export date sheet
+              </button>
+              <button className="btn btn-primary" onClick={() => toast("New exam draft created")}>
+                <Icon name="plus" size={16} /> Create Exam
+              </button>
+            </>
+          }
+        />
+        <Empty icon="📝" title="No exams yet" sub="Create an exam to schedule it and start entering marks." />
+      </>
+    );
+  }
 
   return (
     <>
@@ -114,16 +138,17 @@ export default function Exams() {
                   <td><Badge tone={statusTone(e.status)}>{e.status}</Badge></td>
                   <td className="num">
                     <button
-                      className={`btn btn-sm ${e.id === examId ? "btn-soft" : "btn-outline"}`}
+                      className={`btn btn-sm ${e.id === exam.id ? "btn-soft" : "btn-outline"}`}
                       onClick={() => setExamId(e.id)}
                     >
-                      {e.id === examId ? "Viewing" : "View"}
+                      {e.id === exam.id ? "Viewing" : "View"}
                     </button>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+          {exams.length === 0 && <Empty icon="🗓️" title="No exams scheduled" sub="Create the first exam of the session to get started." />}
         </div>
       </Card>
 
@@ -183,14 +208,18 @@ export default function Exams() {
 
         <div className="grid" style={{ alignContent: "start" }}>
           <Card title="Subject-wise average" sub="Across all completed exams">
-            <div className="hbar">
-              {overall.map((o) => (
-                <div className="row" key={o.subject}>
-                  <div className="top"><span>{o.subject}</span><b>{o.pct}%</b></div>
-                  <div className="progress"><i style={{ width: `${o.pct}%` }} /></div>
-                </div>
-              ))}
-            </div>
+            {overall.length === 0 ? (
+              <Empty icon="📊" title="No published marks yet" sub="Subject averages appear once marks are entered for a completed exam." />
+            ) : (
+              <div className="hbar">
+                {overall.map((o) => (
+                  <div className="row" key={o.subject}>
+                    <div className="top"><span>{o.subject}</span><b>{o.pct}%</b></div>
+                    <div className="progress"><i style={{ width: `${o.pct}%` }} /></div>
+                  </div>
+                ))}
+              </div>
+            )}
           </Card>
 
           <Card title="Grade distribution" sub={`${exam.className} · ${exam.name}`}>

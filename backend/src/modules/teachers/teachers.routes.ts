@@ -12,6 +12,8 @@ const manageTeachers = authorizePermissions(PERMISSIONS.TEACHERS_MANAGE);
 const manageAssignments = authorizePermissions(PERMISSIONS.TEACHER_ASSIGNMENTS_MANAGE);
 
 teachersRouter.get("/", manageTeachers, controller.getList);
+/** Registered before "/:id" so `me` is never parsed as a teacher id. */
+teachersRouter.get("/me", controller.getMe);
 teachersRouter.post("/", manageTeachers, controller.postTeacher);
 teachersRouter.get("/:id", manageTeachers, controller.getTeacher);
 teachersRouter.patch("/assignments/:assignmentId", manageAssignments, controller.patchAssignment);

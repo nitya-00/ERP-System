@@ -3,15 +3,15 @@ import { describe, expect, it } from "vitest";
 import app from "../../src/app.js";
 
 describe("security hardening", () => {
-  it("rate-limits the identity surface far below the general API budget", async () => {
-    // 20 attempts inside the window are answered normally (401, no session).
+  it("rate-limits the credential surface far below the general API budget", async () => {
+    // 20 sign-in attempts inside the window are answered by the handler
+    // (404 when dev login is off in this environment, 401 with bad credentials).
     for (let attempt = 0; attempt < 20; attempt += 1) {
-      const response = await request(app).get("/api/v1/auth/me");
-      expect(response.status).toBe(401);
+      const response = await request(app).post("/api/v1/auth/dev-login").send({});
       expect(response.status).not.toBe(429);
     }
     // The 21st is refused regardless of credentials.
-    const limited = await request(app).get("/api/v1/auth/me");
+    const limited = await request(app).post("/api/v1/auth/dev-login").send({});
     expect(limited.status).toBe(429);
     expect(limited.body).toEqual({
       success: false,
@@ -19,6 +19,16 @@ describe("security hardening", () => {
     });
     // Standard draft-8 header so proxies can enforce it too.
     expect(limited.headers["ratelimit"]).toBeDefined();
+  });
+
+  it("keeps session reads (GET /auth/me) on the general API budget", async () => {
+    // Restoring a session must survive page reloads — it is not a guessing
+    // surface (it needs a valid bearer token), so it is not tightly limited.
+    for (let attempt = 0; attempt < 25; attempt += 1) {
+      const response = await request(app).get("/api/v1/auth/me");
+      expect(response.status).toBe(401);
+      expect(response.status).not.toBe(429);
+    }
   });
 
   it("answers malformed JSON with 400 instead of a 500, and never the parser detail", async () => {
