@@ -31,6 +31,17 @@ examsRouter.put(
 );
 examsRouter.post("/sheets/:sheetId/transition", controller.postTransition);
 
+/**
+ * The school's grading scale: every signed-in portal reads it (grades are
+ * shown to teachers and parents too), only admins may replace or reset it.
+ */
+export const gradeScaleRouter = Router();
+
+gradeScaleRouter.use(authenticate);
+gradeScaleRouter.get("/", controller.getGradeScale);
+gradeScaleRouter.put("/", manage, controller.putGradeScale);
+gradeScaleRouter.delete("/", manage, controller.deleteGradeScale);
+
 /** A parent's published results for their own children. */
 export const resultsRouter = Router();
 

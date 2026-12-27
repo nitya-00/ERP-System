@@ -182,6 +182,7 @@ model School {
   sections      Section[]
   subjects      Subject[]
   teachers      Teacher[]
+  gradeScales   GradeScale[]
   @@schema("erp")
 }
 
@@ -388,6 +389,42 @@ model Subject {
   @@unique([schoolId, code])
   @@unique([schoolId, name])
   @@index([schoolId, status])
+  @@schema("erp")
+}
+
+/**
+ * A school's grading configuration: at most one active scale, whose bands map
+ * a percentage to a letter grade. Replacing the scale deletes the old one, so
+ * there is never a stale "active" row; with no scale the built-in default
+ * grading applies.
+ */
+model GradeScale {
+  id        String      @id @default(cuid())
+  schoolId  String
+  name      String
+  isActive  Boolean     @default(true)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  school    School      @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  bands     GradeBand[]
+
+  @@unique([schoolId, name])
+  @@index([schoolId, isActive])
+  @@schema("erp")
+}
+
+/** One letter band: `minPercent` is inclusive; a band runs to the next band's minimum. */
+model GradeBand {
+  id         String     @id @default(cuid())
+  scaleId    String
+  label      String
+  minPercent Float
+  gpa        Float?
+  sortOrder  Int
+  scale      GradeScale @relation(fields: [scaleId], references: [id], onDelete: Cascade)
+
+  @@unique([scaleId, label])
+  @@index([scaleId, sortOrder])
   @@schema("erp")
 }
 

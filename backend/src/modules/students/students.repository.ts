@@ -86,6 +86,15 @@ export function getSection(schoolId: string, id: string) {
   return getPrisma().section.findFirst({ where: { id, schoolId }, select: { id: true, classId: true, name: true } });
 }
 
+/** A class's active sections, by name — used to pair sections during promotion. */
+export function listClassSections(schoolId: string, classId: string) {
+  return getPrisma().section.findMany({
+    where: { schoolId, classId, status: "ACTIVE" },
+    orderBy: { name: "asc" },
+    select: { id: true, name: true },
+  });
+}
+
 /** Sections a teacher is actually assigned to this year — the teacher's student visibility. */
 export async function findTeacherSectionIds(schoolId: string, userId: string) {
   const teacher = await getPrisma().teacher.findFirst({ where: { schoolId, userId }, select: { id: true } });

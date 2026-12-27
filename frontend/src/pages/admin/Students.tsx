@@ -1,17 +1,19 @@
 import { useMemo, useState } from "react";
 import { useApp } from "../../store/AppContext";
-import { fmtDate, gradeColor, gradeOf, inr } from "../../data/db";
+import { fmtDate, gradeColor, gradeForPct, inr } from "../../data/db";
 import { classNamesOf } from "../../api/mappers";
 import { Avatar, Badge, Card, Empty, Icon, Modal, PageHead, Person, Stat, statusTone } from "../../components/ui";
+import { PromoteModal } from "./PromoteModal";
 
 const PASS = 33;
 
 export default function Students() {
-  const { students, classes, marks, exams, attendance, payments, apiClasses } = useApp();
+  const { students, classes, marks, exams, attendance, payments, apiClasses, gradeScale } = useApp();
   const [q, setQ] = useState("");
   const [cls, setCls] = useState("All classes");
   const [status, setStatus] = useState("All");
   const [openId, setOpenId] = useState<string | null>(null);
+  const [showPromote, setShowPromote] = useState(false);
 
   const classList = useMemo(() => classNamesOf(apiClasses), [apiClasses]);
   const examById = useMemo(() => new Map(exams.map((e) => [e.id, e])), [exams]);
@@ -119,6 +121,9 @@ export default function Students() {
         desc="All-student overview — enrolment, guardian details, attendance and academic performance."
         actions={
           <>
+            <button className="btn btn-outline" onClick={() => setShowPromote(true)}>
+              <Icon name="cap" size={16} /> Promote class
+            </button>
             <button className="btn btn-outline" onClick={() => window.print()}>
               <Icon name="print" size={16} /> Print list
             </button>
@@ -214,7 +219,7 @@ export default function Students() {
               {rows.map((s) => {
                 const pct = attPct(s.id);
                 const r = examResult.get(s.id);
-                const g = r ? gradeOf(r.pct) : null;
+                const g = r ? gradeForPct(r.pct, gradeScale) : null;
                 return (
                   <tr key={s.id}>
                     <td><Person name={s.name} sub={s.gender} /></td>
@@ -281,7 +286,7 @@ export default function Students() {
               </div>
               <div className="foot">
                 {sExam && sExamName
-                  ? `${sExamName} · Grade ${gradeOf(sExam.pct)}`
+                  ? `${sExamName} · Grade ${gradeForPct(sExam.pct, gradeScale)}`
                   : "No results published"}
               </div>
             </div>
@@ -309,6 +314,8 @@ export default function Students() {
           </div>
         </Modal>
       )}
+
+      {showPromote && <PromoteModal onClose={() => setShowPromote(false)} />}
     </>
   );
 }

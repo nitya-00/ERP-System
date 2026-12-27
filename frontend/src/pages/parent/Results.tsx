@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { useApp } from "../../store/AppContext";
-import { classLabel, gradeColor, gradeOf } from "../../data/db";
+import { DEFAULT_GRADE_BANDS, classLabel, gradeColor, gradeForPct } from "../../data/db";
 import { Badge, Card, Empty, Icon, PageHead, Stat } from "../../components/ui";
 import { useFamily } from "../../store/family";
 
 export default function ParentResults() {
-  const { marks, exams } = useApp();
+  const { marks, exams, gradeScale } = useApp();
   const kids = useFamily();
   const [kid, setKid] = useState(kids[0]?.id ?? "");
   const [examId, setExamId] = useState("");
@@ -13,13 +13,20 @@ export default function ParentResults() {
 
   const published = exams.filter((e) => e.status !== "Upcoming");
   const exam = published.find((e) => e.id === examId) ?? published[0];
+  const bands = gradeScale ?? DEFAULT_GRADE_BANDS;
 
   const rows = exam
     ? exam.subjects.map((sub) => {
         const m = marks.find(
           (x) => x.studentId === child?.id && x.examId === exam.id && x.subject === sub,
         );
-        return { subject: sub, got: m?.marks ?? null, max: m?.max ?? exam.maxMarks };
+        return {
+          subject: sub,
+          got: m?.marks ?? null,
+          max: m?.max ?? exam.maxMarks,
+          // the server's grade for this mark, from the school's scale
+          grade: m?.grade,
+        };
       })
     : [];
 
@@ -27,7 +34,7 @@ export default function ParentResults() {
   const total = entered.reduce((a, b) => a + (b.got ?? 0), 0);
   const maxTotal = entered.reduce((a, b) => a + b.max, 0) || 1;
   const pct = Math.round((total / maxTotal) * 100);
-  const grade = gradeOf(pct);
+  const grade = gradeForPct(pct, gradeScale);
 
   const allMarks = child ? marks.filter((m) => m.studentId === child.id) : [];
   const overallTot = allMarks.reduce((a, b) => a + b.max, 0);
@@ -97,7 +104,11 @@ export default function ParentResults() {
       </div>
 
       <div className="grid g-23 mt">
-        <Card title="Subject-wise marks" sub={`${exam?.name} · ${exam?.term} · ${exam?.from ?? ""}`} pad={false}>
+        <Card
+          title="Subject-wise marks"
+          sub={exam ? `${exam.name} · ${exam.term} · ${exam.from ?? ""}` : "Waiting for published results…"}
+          pad={false}
+        >
           <div className="table-wrap">
             <table className="table">
               <thead>
@@ -106,7 +117,7 @@ export default function ParentResults() {
               <tbody>
                 {rows.map((r) => {
                   const p = r.got === null ? null : Math.round(((r.got ?? 0) / r.max) * 100);
-                  const g = p === null ? "—" : gradeOf(p);
+                  const g = p === null ? "—" : (r.grade ?? gradeForPct(p, gradeScale));
                   return (
                     <tr key={r.subject}>
                       <td className="strong">{r.subject}</td>
@@ -132,14 +143,16 @@ export default function ParentResults() {
             ))}
           </Card>
 
-          <Card title="Grade scale">
-            <div className="kv"><span className="k">A1</span><span className="v">91 – 100%</span></div>
-            <div className="kv"><span className="k">A2</span><span className="v">81 – 90%</span></div>
-            <div className="kv"><span className="k">B1</span><span className="v">71 – 80%</span></div>
-            <div className="kv"><span className="k">B2</span><span className="v">61 – 70%</span></div>
-            <div className="kv"><span className="k">C1</span><span className="v">51 – 60%</span></div>
-            <div className="kv"><span className="k">C2</span><span className="v">41 – 50%</span></div>
-            <div className="kv"><span className="k">D</span><span className="v">33 – 40%</span></div>
+          <Card title="Grade scale" sub={gradeScale ? "As configured by the school" : "Built-in default scale"}>
+            {bands.map((b, i) => {
+              const upper = i === 0 ? 100 : bands[i - 1].minPercent - 1;
+              return (
+                <div className="kv" key={b.label}>
+                  <span className="k">{b.label}</span>
+                  <span className="v">{b.minPercent} – {upper}%</span>
+                </div>
+              );
+            })}
           </Card>
         </div>
       </div>

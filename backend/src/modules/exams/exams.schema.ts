@@ -44,6 +44,36 @@ export const transitionSheetSchema = z.object({
   note: optionalText(500),
 });
 
+/** One band of a configurable grade scale: label + inclusive minimum percentage. */
+export const gradeBandSchema = z.object({
+  label: named(20),
+  minPercent: z.coerce.number().min(0).max(100),
+  gpa: z.coerce.number().min(0).max(10).nullable().optional(),
+});
+
+export const upsertGradeScaleSchema = z
+  .object({
+    name: named(60),
+    bands: z.array(gradeBandSchema).min(1, "Add at least one grade band.").max(20),
+  })
+  .superRefine((value, ctx) => {
+    const labels = new Set<string>();
+    for (const [index, band] of value.bands.entries()) {
+      const key = band.label.toLowerCase();
+      if (labels.has(key)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["bands", index, "label"], message: "Each grade needs a unique label." });
+      }
+      labels.add(key);
+    }
+    const minimums = new Set(value.bands.map((band) => band.minPercent));
+    if (minimums.size !== value.bands.length) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["bands"], message: "Each band needs a distinct minimum percentage." });
+    }
+    if (!value.bands.some((band) => band.minPercent === 0)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["bands"], message: "One band must start at 0% so every score maps to a grade." });
+    }
+  });
+
 export const listExamsQuerySchema = z.object({
   academicYearId: id.optional(),
   q: z.string().trim().max(100).optional(),

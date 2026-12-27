@@ -14,6 +14,8 @@ const canUpdate = authorizePermissions(PERMISSIONS.ADMIN_STUDENT_UPDATE);
 
 studentsRouter.get("/", canView, controller.getList);
 studentsRouter.post("/", canCreate, controller.postStudent);
+// Bulk year-end promotion of a class's roster into the next year.
+studentsRouter.post("/promotions", canUpdate, controller.postPromotion);
 // Reads are not permission-gated: the service decides per student whether this
 // viewer may see it, so teachers and parents reach only their own records.
 studentsRouter.get("/:id", controller.getStudent);

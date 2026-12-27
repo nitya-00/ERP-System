@@ -96,6 +96,11 @@ export type Mark = {
   subject: string;
   marks: number;
   max: number;
+  /** section the mark sheet belongs to — needed to target the right sheet on save */
+  sectionId?: string;
+  /** server-computed from the school's grade scale, when a mark exists */
+  grade?: string;
+  passed?: boolean;
 };
 
 export type AttendanceRow = {
@@ -214,8 +219,35 @@ export const BRANDING = {
 /* ---------------------------------------------------------
    Grades & formatting
 --------------------------------------------------------- */
-export const gradeOf = (pct: number) =>
-  pct >= 91 ? "A1" : pct >= 81 ? "A2" : pct >= 71 ? "B1" : pct >= 61 ? "B2" : pct >= 51 ? "C1" : pct >= 41 ? "C2" : pct >= 33 ? "D" : "E";
+
+/** One band of the school's configurable grade scale (inclusive minimum %). */
+export type GradeBand = { label: string; minPercent: number; gpa?: number | null };
+
+/**
+ * Built-in fallback matching the API's default grading (no scale configured):
+ * below the school's pass mark is F, above it the ladder applies — the same
+ * rule the API applies to stored marks without a configured scale.
+ */
+export const DEFAULT_GRADE_BANDS: GradeBand[] = [
+  { label: "A+", minPercent: 90 },
+  { label: "A", minPercent: 80 },
+  { label: "B", minPercent: 70 },
+  { label: "C", minPercent: 60 },
+  { label: "D", minPercent: 50 },
+  { label: "E", minPercent: PASS_PERCENT },
+  { label: "F", minPercent: 0 },
+];
+
+/**
+ * Percentage → letter grade using the school's scale when configured, else the
+ * built-in bands — the same rule the API applies to stored marks, so a screen
+ * that only has a percentage (an average, say) grades exactly like the report.
+ */
+export const gradeForPct = (pct: number, bands?: GradeBand[] | null) => {
+  const scale = bands && bands.length > 0 ? bands : DEFAULT_GRADE_BANDS;
+  const sorted = [...scale].sort((a, b) => b.minPercent - a.minPercent);
+  return (sorted.find((band) => pct >= band.minPercent) ?? sorted[sorted.length - 1]).label;
+};
 
 export const gradeColor = (g: string) =>
   g.startsWith("A") ? "b-success" : g.startsWith("B") ? "b-info" : g.startsWith("C") ? "b-warning" : "b-danger";

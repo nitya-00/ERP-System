@@ -5,6 +5,7 @@ import {
   listExamsQuerySchema,
   saveMarksSchema,
   transitionSheetSchema,
+  upsertGradeScaleSchema,
 } from "../../src/modules/exams/exams.schema.js";
 
 const yearId = "cmh00000000000000000000aa";
@@ -70,5 +71,37 @@ describe("exam validation", () => {
     });
     expect(() => transitionSheetSchema.parse({ status: "GRADUATED" })).toThrow();
     expect(listExamsQuerySchema.parse({ page: "3", status: "ACTIVE" })).toMatchObject({ page: 3, status: "ACTIVE", limit: 25 });
+  });
+});
+
+describe("grade scale validation", () => {
+  const bands = [
+    { label: "A+", minPercent: 90 },
+    { label: "B", minPercent: 60 },
+    { label: "F", minPercent: 0, gpa: 0 },
+  ];
+
+  it("accepts a named scale with bands and coerces numeric strings", () => {
+    const scale = upsertGradeScaleSchema.parse({ name: " Report card scale ", bands: bands.map((b) => ({ ...b, minPercent: String(b.minPercent) })) });
+    expect(scale.name).toBe("Report card scale");
+    expect(scale.bands).toHaveLength(3);
+    expect(scale.bands[2]).toEqual({ label: "F", minPercent: 0, gpa: 0 });
+  });
+
+  it("requires a band that starts at 0 so every score maps to a grade", () => {
+    expect(() =>
+      upsertGradeScaleSchema.parse({ name: "Scale", bands: [{ label: "A", minPercent: 90 }] }),
+    ).toThrow("One band must start at 0%");
+  });
+
+  it("rejects duplicate labels, duplicate minimums and an empty scale", () => {
+    expect(() =>
+      upsertGradeScaleSchema.parse({ name: "Scale", bands: [{ label: "A", minPercent: 90 }, { label: "a", minPercent: 0 }] }),
+    ).toThrow("Each grade needs a unique label.");
+    expect(() =>
+      upsertGradeScaleSchema.parse({ name: "Scale", bands: [{ label: "A", minPercent: 50 }, { label: "B", minPercent: 50 }] }),
+    ).toThrow("distinct minimum percentage");
+    expect(() => upsertGradeScaleSchema.parse({ name: "Scale", bands: [] })).toThrow("Add at least one grade band.");
+    expect(() => upsertGradeScaleSchema.parse({ name: "", bands })).toThrow();
   });
 });

@@ -27,6 +27,13 @@ describe("students, children and guardians routes authorization", () => {
     expect(children.body.error.code).toBe("UNAUTHENTICATED");
   });
 
+  it("requires a session for bulk promotion", async () => {
+    const response = await request(app).post("/api/v1/students/promotions").send({});
+
+    expect(response.status).toBe(401);
+    expect(response.body.error.code).toBe("UNAUTHENTICATED");
+  });
+
   it("requires a session for guardian records and parent logins", async () => {
     const list = await request(app).get("/api/v1/guardians");
     const create = await request(app).post("/api/v1/guardians").send({});

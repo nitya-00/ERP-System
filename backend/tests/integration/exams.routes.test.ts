@@ -41,6 +41,27 @@ describe("exams and results routes authorization", () => {
     expect(response.body.error.code).toBe("UNAUTHENTICATED");
   });
 
+  it("requires a session to read or change the grade scale", async () => {
+    const read = await request(app).get("/api/v1/grades");
+    const replace = await request(app).put("/api/v1/grades").send({ name: "Scale", bands: [] });
+    const reset = await request(app).delete("/api/v1/grades");
+
+    expect(read.status).toBe(401);
+    expect(replace.status).toBe(401);
+    expect(reset.status).toBe(401);
+    expect(read.body.error.code).toBe("UNAUTHENTICATED");
+  });
+
+  it("rejects an invalid grade-scale token before permission checks run", async () => {
+    const response = await request(app)
+      .put("/api/v1/grades")
+      .set("Authorization", "Bearer placeholder-token")
+      .send({ name: "Scale", bands: [] });
+
+    expect(response.status).toBe(401);
+    expect(response.body.error.code).toBe("INVALID_TOKEN");
+  });
+
   it("rejects an invalid token before permission checks run", async () => {
     const response = await request(app)
       .put("/api/v1/exams/sheets/sheet-1/marks")

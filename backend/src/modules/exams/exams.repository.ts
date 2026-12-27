@@ -163,3 +163,46 @@ export function findPublishedResults(schoolId: string, studentIds: string[]) {
     },
   });
 }
+
+/* ------------------------------ grade scale ------------------------------ */
+
+/** The school's active scale with bands highest-first; null means "use the default". */
+export function findActiveGradeScale(schoolId: string) {
+  return getPrisma().gradeScale.findFirst({
+    where: { schoolId, isActive: true },
+    include: { bands: { orderBy: { minPercent: "desc" } } },
+  });
+}
+
+/** Replacing the scale removes the old one first, so only one can ever be active. */
+export async function replaceGradeScale(
+  schoolId: string,
+  input: { name: string; bands: { label: string; minPercent: number; gpa?: number | null }[] },
+) {
+  const prisma = getPrisma();
+  return prisma.$transaction(async (tx) => {
+    await tx.gradeScale.deleteMany({ where: { schoolId } });
+    return tx.gradeScale.create({
+      data: {
+        schoolId,
+        name: input.name,
+        bands: {
+          create: input.bands.map((band, index) => ({
+            label: band.label,
+            minPercent: band.minPercent,
+            gpa: band.gpa ?? null,
+            sortOrder: index,
+          })),
+        },
+      },
+      include: { bands: { orderBy: { minPercent: "desc" } } },
+    });
+  });
+}
+
+export async function deleteGradeScale(schoolId: string) {
+  const existing = await getPrisma().gradeScale.findFirst({ where: { schoolId, isActive: true } });
+  if (!existing) return false;
+  await getPrisma().gradeScale.delete({ where: { id: existing.id } });
+  return true;
+}

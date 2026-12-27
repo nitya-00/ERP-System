@@ -10,6 +10,7 @@ import {
   sheetParamSchema,
   transitionSheetSchema,
   updateExamSchema,
+  upsertGradeScaleSchema,
 } from "./exams.schema.js";
 import * as exams from "./exams.service.js";
 
@@ -62,4 +63,16 @@ export async function postTransition(req: Request, res: Response) {
 
 export async function getChildResults(req: Request, res: Response) {
   return success(res, await exams.listChildResults(actor(req)));
+}
+
+export async function getGradeScale(req: Request, res: Response) {
+  return success(res, await exams.getGradeScale(actor(req)));
+}
+
+export async function putGradeScale(req: Request, res: Response) {
+  return success(res, await exams.replaceGradeScale(actor(req), upsertGradeScaleSchema.parse(req.body), req));
+}
+
+export async function deleteGradeScale(req: Request, res: Response) {
+  return success(res, await exams.resetGradeScale(actor(req), req));
 }

@@ -16,6 +16,7 @@ import {
   type AttendanceRow,
   type ClassRow,
   type Exam,
+  type GradeBand,
   type Mark,
   type Notice,
   type Payment,
@@ -24,7 +25,7 @@ import {
   type Teacher,
 } from "../data/db";
 import { devSignIn, getCurrentIdentity, type ApiIdentity } from "../api/auth";
-import { ApiError, apiGet, apiPatch, apiPost, apiPut, setAccessToken, setVaultToken } from "../api/client";
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPut, setAccessToken, setVaultToken } from "../api/client";
 import {
   applicationTransition,
   audiencesFromCompose,
@@ -45,6 +46,7 @@ import {
   priorityApi,
   type ApiClass,
   type ApiExam,
+  type ApiGradeScale,
   type ApiSchool,
   type ApiSheet,
   type ApiStudent,
@@ -101,6 +103,10 @@ type DataState = {
   apiClasses: ApiClass[];
   subjects: { id: string; name: string }[];
   currentYearId: string;
+  /** every academic year — the promotion flow picks source and target years */
+  academicYears: ApiSchool["academicYears"];
+  /** the school's configured grade bands; null while the default applies */
+  gradeScale: GradeBand[] | null;
   students: Student[];
   teachers: Teacher[];
   exams: Exam[];
@@ -123,6 +129,8 @@ const emptyData = (): DataState => ({
   apiClasses: [],
   subjects: [],
   currentYearId: "",
+  academicYears: [],
+  gradeScale: null,
   students: [],
   teachers: [],
   exams: [],
@@ -162,9 +170,15 @@ type Ctx = {
   apiClasses: ApiClass[];
   /** the active academic year — every scoped write needs it */
   currentYearId: string;
+  /** every academic year, for year-to-year flows like promotion */
+  academicYears: ApiSchool["academicYears"];
+  /** the school's grade bands (null → built-in default) */
+  gradeScale: GradeBand[] | null;
   subjects: { id: string; name: string }[];
   exams: Exam[];
   marks: Mark[];
+  /** every loaded marks sheet, with workflow status and available transitions */
+  sheets: ApiSheet[];
   attendance: AttendanceRow[];
   payments: Payment[];
   feeStructures: FeeStructureView[];
@@ -187,6 +201,20 @@ type Ctx = {
 
   saveAttendance: (scope: AttendanceScope, rows: { studentId: string; date: string; status: AttendanceRow["status"] }[]) => Promise<void>;
   saveMarks: (rows: Mark[]) => Promise<void>;
+  /** DRAFT → SUBMITTED → VERIFIED → PUBLISHED, per the sheet's allowed steps */
+  transitionSheet: (sheetId: string, status: "DRAFT" | "SUBMITTED" | "VERIFIED" | "PUBLISHED") => Promise<void>;
+  createExam: (input: { name: string; examDate: string }) => Promise<void>;
+  createSheet: (examId: string, input: { sectionId: string; subjectId: string; maxMarks: number; passMarks: number }) => Promise<void>;
+  saveGradeScale: (input: { name: string; bands: GradeBand[] }) => Promise<void>;
+  resetGradeScale: () => Promise<void>;
+  promoteStudents: (input: {
+    fromAcademicYearId: string;
+    classId: string;
+    sectionId?: string;
+    toAcademicYearId: string;
+    toClassId: string;
+    toSectionId?: string;
+  }) => Promise<{ promoted: number; skipped: number; rollAdjusted: number }>;
   addStudent: (s: Omit<Student, "id" | "admNo" | "photoClass">) => Promise<void>;
   decideApplication: (id: string, status: Application["status"]) => Promise<void>;
   addPayment: (invoiceId: string, p: { amount: number; method: string; receiptNumber?: string }) => Promise<void>;
@@ -260,6 +288,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const base: Promise<[string, unknown]>[] = [
         apiGet("/notices?limit=100").then((d) => ["notices", d] as [string, unknown]),
         apiGet("/notifications?limit=100").then((d) => ["notifications", d] as [string, unknown]),
+        // grading configuration — every portal displays grades from it
+        apiGet<ApiGradeScale>("/grades").then((d) => ["gradeScale", d] as [string, unknown]),
       ];
 
       if (role === "admin") {
@@ -423,6 +453,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         apiClasses: setup.classes,
         subjects: setup.subjects.filter((x) => x.status === "ACTIVE").map((x) => ({ id: x.id, name: x.name })),
         currentYearId: currentYear?.id ?? "",
+        academicYears: setup.academicYears,
+        gradeScale: (bag.get("gradeScale") as ApiGradeScale | undefined)?.scale?.bands ?? null,
         students,
         teachers: apiTeachers.map(mapTeacher),
         exams,
@@ -573,11 +605,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return;
     }
     try {
-      // One PUT per sheet: group the flat rows by (exam, subject) → sheet.
+      // One PUT per sheet: group the flat rows by (exam, subject, section) → sheet.
       const bySheet = new Map<string, { studentId: string; marksObtained: number }[]>();
       for (const row of rows) {
         const sheet = data.sheets.find(
-          (s) => s.examId === row.examId && s.subject.name === row.subject,
+          (s) =>
+            s.examId === row.examId &&
+            s.subject.name === row.subject &&
+            (!row.sectionId || s.sectionId === row.sectionId),
         );
         if (!sheet) continue;
         const list = bySheet.get(sheet.id) ?? [];
@@ -591,7 +626,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       for (const [sheetId, marks] of bySheet) {
         await apiPut(`/exams/sheets/${sheetId}/marks`, { marks });
       }
-      toast("Marks saved & published");
+      toast("Marks saved");
       // Reload sheets so summaries/grades reflect the write.
       const sheets = await Promise.all(
         data.exams.map((e) => apiGet<ApiSheet[]>(`/exams/${e.id}/sheets`).catch(() => [] as ApiSheet[])),
@@ -603,6 +638,134 @@ export function AppProvider({ children }: { children: ReactNode }) {
       throw error;
     }
   }, [data.sheets, data.exams, toast]);
+
+  /**
+   * Re-fetch exams, their sheets and the grade scale — every workflow change
+   * (marks saved, sheet submitted/verified/published, scale edited) lands here
+   * so the UI always shows the server's current state.
+   */
+  const reloadExamData = useCallback(async () => {
+    const [examPayload, scale] = await Promise.all([
+      apiGet<{ items: ApiExam[] }>("/exams?limit=100").catch(() => null),
+      apiGet<ApiGradeScale>("/grades").catch(() => null),
+    ]);
+    const examRows = examPayload?.items ?? [];
+    const sheetLists = await Promise.all(
+      examRows.map((e) => apiGet<ApiSheet[]>(`/exams/${e.id}/sheets`).catch(() => [] as ApiSheet[])),
+    );
+    const flat = sheetLists.flat();
+    setData((s) => ({
+      ...s,
+      exams: examRows.map((e) => mapExam(e, flat.filter((sh) => sh.examId === e.id))),
+      sheets: flat,
+      marks: mapSheetMarks(flat),
+      gradeScale: scale === null ? s.gradeScale : (scale.scale?.bands ?? null),
+    }));
+  }, []);
+
+  const transitionSheet = useCallback(
+    async (sheetId: string, status: "DRAFT" | "SUBMITTED" | "VERIFIED" | "PUBLISHED") => {
+      try {
+        await apiPost(`/exams/sheets/${sheetId}/transition`, { status });
+        toast(
+          status === "SUBMITTED"
+            ? "Marks sheet submitted for verification"
+            : status === "VERIFIED"
+              ? "Marks sheet verified"
+              : status === "PUBLISHED"
+                ? "Results published — parents can now see them"
+                : "Marks sheet sent back for corrections",
+        );
+        await reloadExamData();
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Unable to update the marks sheet.");
+        throw error;
+      }
+    },
+    [reloadExamData, toast],
+  );
+
+  const createExam = useCallback(
+    async (input: { name: string; examDate: string }) => {
+      try {
+        await apiPost("/exams", { academicYearId: data.currentYearId, name: input.name, examDate: input.examDate });
+        toast("Exam created");
+        await reloadExamData();
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Unable to create the exam.");
+        throw error;
+      }
+    },
+    [data.currentYearId, reloadExamData, toast],
+  );
+
+  const createSheet = useCallback(
+    async (examId: string, input: { sectionId: string; subjectId: string; maxMarks: number; passMarks: number }) => {
+      try {
+        await apiPost(`/exams/${examId}/sheets`, input);
+        toast("Marks sheet added");
+        await reloadExamData();
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Unable to add the marks sheet.");
+        throw error;
+      }
+    },
+    [reloadExamData, toast],
+  );
+
+  const saveGradeScale = useCallback(
+    async (input: { name: string; bands: GradeBand[] }) => {
+      try {
+        await apiPut("/grades", input);
+        toast("Grade scale saved");
+        await reloadExamData();
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Unable to save the grade scale.");
+        throw error;
+      }
+    },
+    [reloadExamData, toast],
+  );
+
+  const resetGradeScale = useCallback(async () => {
+    try {
+      await apiDelete("/grades");
+      toast("Default grading restored");
+      await reloadExamData();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Unable to reset the grade scale.");
+      throw error;
+    }
+  }, [reloadExamData, toast]);
+
+  const promoteStudents = useCallback(
+    async (input: {
+      fromAcademicYearId: string;
+      classId: string;
+      sectionId?: string;
+      toAcademicYearId: string;
+      toClassId: string;
+      toSectionId?: string;
+    }) => {
+      try {
+        const result = await apiPost<{ promoted: number; skipped: number; rollAdjusted: number }>(
+          "/students/promotions",
+          input,
+        );
+        toast(
+          `${result.promoted} student${result.promoted === 1 ? "" : "s"} promoted` +
+            (result.skipped > 0 ? `, ${result.skipped} already placed skipped` : ""),
+        );
+        const payload = await apiGet<{ items: ApiStudent[] }>("/students?limit=100");
+        setData((s) => ({ ...s, students: payload.items.map(mapStudent) }));
+        return result;
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Unable to promote students.");
+        throw error;
+      }
+    },
+    [toast],
+  );
 
   const addStudent = useCallback(async (s: Omit<Student, "id" | "admNo" | "photoClass">) => {
     try {
@@ -794,9 +957,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       classes: data.classes,
       apiClasses: data.apiClasses,
       currentYearId: data.currentYearId,
+      academicYears: data.academicYears,
+      gradeScale: data.gradeScale,
       subjects: data.subjects,
       exams: data.exams,
       marks: data.marks,
+      sheets: data.sheets,
       attendance: data.attendance,
       payments: data.payments,
       feeStructures: data.feeStructures,
@@ -814,6 +980,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       markAllNotifsRead,
       saveAttendance,
       saveMarks,
+      transitionSheet,
+      createExam,
+      createSheet,
+      saveGradeScale,
+      resetGradeScale,
+      promoteStudents,
       addStudent,
       decideApplication,
       addPayment,
@@ -829,7 +1001,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [
     auth, data, refresh, toasts, toast, loadIdentity, financeLocked, unlockVault, updateProfile,
     publishNotice, toggleNotifRead, markAllNotifsRead, saveAttendance,
-    saveMarks, addStudent, decideApplication, addPayment, assignClassTeacher,
+    saveMarks, transitionSheet, createExam, createSheet, saveGradeScale, resetGradeScale,
+    promoteStudents, addStudent, decideApplication, addPayment, assignClassTeacher,
   ]);
 
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;

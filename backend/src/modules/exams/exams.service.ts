@@ -12,6 +12,7 @@ import {
   gradeFor,
   summarizeSheet,
   type ExamStatusValue,
+  type GradeBandValue,
   type SheetViewer,
 } from "./exams.scope.js";
 import type {
@@ -22,6 +23,7 @@ import type {
   saveMarksSchema,
   transitionSheetSchema,
   updateExamSchema,
+  upsertGradeScaleSchema,
 } from "./exams.schema.js";
 
 type Actor = AuthenticatedUser;
@@ -32,6 +34,7 @@ type SaveMarks = z.infer<typeof saveMarksSchema>;
 type Transition = z.infer<typeof transitionSheetSchema>;
 type ListExams = z.infer<typeof listExamsQuerySchema>;
 type ListSheets = z.infer<typeof listSheetsQuerySchema>;
+type UpsertScale = z.infer<typeof upsertGradeScaleSchema>;
 
 function missing(entity: string): never {
   throw new AppError("NOT_FOUND", `${entity} was not found in your school.`, 404);
@@ -44,6 +47,13 @@ async function viewerFor(actor: Actor): Promise<SheetViewer> {
   return { roles: actor.roles, teacherAssignments };
 }
 
+/** The school's configured bands, or null while the built-in default applies. */
+async function activeBands(schoolId: string): Promise<GradeBandValue[] | null> {
+  const scale = await repo.findActiveGradeScale(schoolId);
+  if (!scale) return null;
+  return scale.bands.map(({ label, minPercent }) => ({ label, minPercent }));
+}
+
 function withGrades<
   T extends {
     status: string;
@@ -51,10 +61,10 @@ function withGrades<
     passMarks: number;
     marks: Array<{ marksObtained: unknown }>;
   },
->(sheet: T) {
+>(sheet: T, bands: GradeBandValue[] | null) {
   const marks = sheet.marks.map((mark) => {
     const obtained = mark.marksObtained === null ? null : Number(mark.marksObtained);
-    return { ...mark, marksObtained: obtained, result: gradeFor(obtained, sheet.maxMarks, sheet.passMarks) };
+    return { ...mark, marksObtained: obtained, result: gradeFor(obtained, sheet.maxMarks, sheet.passMarks, bands) };
   });
   return {
     ...sheet,
@@ -161,10 +171,11 @@ export async function listSheets(actor: Actor, examId: string, filter: ListSheet
   const exam = await repo.getExam(actor.schoolId, examId);
   if (!exam) missing("Exam");
   const viewer = await viewerFor(actor);
+  const bands = await activeBands(actor.schoolId);
 
   const sheets = await repo.listSheets(actor.schoolId, examId, filter);
   // A teacher only ever receives the sheets they could mark themselves.
-  if (viewer.roles.includes("ADMIN")) return sheets.map(withGrades);
+  if (viewer.roles.includes("ADMIN")) return sheets.map((sheet) => withGrades(sheet, bands));
   return sheets
     .filter((sheet) =>
       canEnterMarks(viewer, {
@@ -173,7 +184,7 @@ export async function listSheets(actor: Actor, examId: string, filter: ListSheet
         subjectId: sheet.subjectId,
       }),
     )
-    .map(withGrades);
+    .map((sheet) => withGrades(sheet, bands));
 }
 
 export async function addSheet(actor: Actor, examId: string, input: CreateSheet, request?: Request) {
@@ -208,7 +219,7 @@ export async function addSheet(actor: Actor, examId: string, input: CreateSheet,
     newValue: { examId, sectionId: input.sectionId, subjectId: input.subjectId, maxMarks: input.maxMarks },
     request,
   });
-  return withGrades(sheet);
+  return withGrades(sheet, await activeBands(actor.schoolId));
 }
 
 /**
@@ -269,7 +280,7 @@ export async function saveMarks(actor: Actor, sheetId: string, input: SaveMarks,
 
   const saved = await repo.getSheet(actor.schoolId, sheetId);
   if (!saved) missing("Marks sheet");
-  const result = withGrades(saved);
+  const result = withGrades(saved, await activeBands(actor.schoolId));
   await recordAuditEvent({
     schoolId: actor.schoolId,
     actorId: actor.id,
@@ -296,7 +307,7 @@ export async function readSheet(actor: Actor, sheetId: string) {
     missing("Marks sheet");
   }
   const roster = await repo.findSectionRoster(actor.schoolId, sheet.sectionId, sheet.exam.academicYearId);
-  const graded = withGrades(sheet);
+  const graded = withGrades(sheet, await activeBands(actor.schoolId));
   // Students without a mark yet still appear, so a sheet shows who is pending.
   const markedIds = new Set(graded.marks.map(({ studentId }: { studentId: string }) => studentId));
   return {
@@ -364,7 +375,7 @@ export async function transition(actor: Actor, sheetId: string, input: Transitio
     newValue: { status: input.status, note: input.note },
     request,
   });
-  return withGrades(updated);
+  return withGrades(updated, await activeBands(actor.schoolId));
 }
 
 /* ----------------------------- parent results ----------------------------- */
@@ -375,7 +386,10 @@ export async function transition(actor: Actor, sheetId: string, input: Transitio
  */
 export async function listChildResults(actor: Actor) {
   const studentIds = await repo.findGuardianIds(actor.schoolId, { id: actor.id, email: actor.email });
-  const results = await repo.findPublishedResults(actor.schoolId, studentIds);
+  const [results, bands] = await Promise.all([
+    repo.findPublishedResults(actor.schoolId, studentIds),
+    activeBands(actor.schoolId),
+  ]);
 
   const byStudent = new Map<string, Record<string, unknown>>();
   for (const result of results) {
@@ -393,10 +407,58 @@ export async function listChildResults(actor: Actor) {
       marksObtained: obtained,
       maxMarks: result.sheet.maxMarks,
       passMarks: result.sheet.passMarks,
-      result: gradeFor(obtained, result.sheet.maxMarks, result.sheet.passMarks),
+      result: gradeFor(obtained, result.sheet.maxMarks, result.sheet.passMarks, bands),
       publishedAt: result.sheet.publishedAt,
     });
     byStudent.set(result.studentId, entry);
   }
   return [...byStudent.values()];
+}
+
+/* ------------------------------ grade scale ------------------------------ */
+
+/** The active scale (or null while the built-in default applies), for display and editing. */
+export async function getGradeScale(actor: Actor) {
+  const scale = await repo.findActiveGradeScale(actor.schoolId);
+  if (!scale) return { scale: null };
+  return {
+    scale: {
+      id: scale.id,
+      name: scale.name,
+      bands: scale.bands.map(({ label, minPercent, gpa }) => ({ label, minPercent, gpa })),
+    },
+  };
+}
+
+/** Replaces the school's grading scale wholesale; old bands are deleted with it. */
+export async function replaceGradeScale(actor: Actor, input: UpsertScale, request: Request) {
+  const bands = [...input.bands].sort((a, b) => b.minPercent - a.minPercent);
+  const scale = await repo.replaceGradeScale(actor.schoolId, { name: input.name, bands });
+  await recordAuditEvent({
+    schoolId: actor.schoolId,
+    actorId: actor.id,
+    action: "GRADE_SCALE_UPDATED",
+    entityType: "GRADE_SCALE",
+    entityId: scale.id,
+    newValue: { name: scale.name, bands: bands.map(({ label, minPercent }) => ({ label, minPercent })) },
+    request,
+  });
+  return getGradeScale(actor);
+}
+
+/** Drops the custom scale so the built-in default applies again. */
+export async function resetGradeScale(actor: Actor, request: Request) {
+  const removed = await repo.deleteGradeScale(actor.schoolId);
+  if (!removed) {
+    throw new AppError("NOT_FOUND", "No custom grade scale is configured.", 404);
+  }
+  await recordAuditEvent({
+    schoolId: actor.schoolId,
+    actorId: actor.id,
+    action: "GRADE_SCALE_RESET",
+    entityType: "GRADE_SCALE",
+    entityId: actor.schoolId,
+    request,
+  });
+  return getGradeScale(actor);
 }

@@ -4,6 +4,7 @@ import {
   createEnrollmentSchema,
   createStudentSchema,
   listStudentsQuerySchema,
+  promoteSchema,
   updateStudentSchema,
 } from "../../src/modules/students/students.schema.js";
 
@@ -70,5 +71,44 @@ describe("student validation", () => {
       firstName: "Sunil",
       relationship: "FATHER",
     });
+  });
+});
+
+describe("promotion validation", () => {
+  const ids = {
+    fromAcademicYearId: "cmh00000000000000000000aa",
+    classId: "cmh00000000000000000000bb",
+    toAcademicYearId: "cmh00000000000000000000dd",
+    toClassId: "cmh00000000000000000000ee",
+  };
+
+  it("accepts a section-to-section promotion", () => {
+    const promo = promoteSchema.parse({
+      ...ids,
+      sectionId: "cmh00000000000000000000cc",
+      toSectionId: "cmh00000000000000000000ff",
+    });
+    expect(promo.sectionId).toBe("cmh00000000000000000000cc");
+    expect(promo.toSectionId).toBe("cmh00000000000000000000ff");
+  });
+
+  it("accepts a whole-class promotion with sections matched by name", () => {
+    expect(() => promoteSchema.parse(ids)).not.toThrow();
+  });
+
+  it("refuses to promote within the same academic year", () => {
+    expect(() => promoteSchema.parse({ ...ids, toAcademicYearId: ids.fromAcademicYearId })).toThrow(
+      "Promotion moves students into a different academic year.",
+    );
+  });
+
+  it("requires a target section exactly when a source section is given", () => {
+    expect(() =>
+      promoteSchema.parse({ ...ids, sectionId: "cmh00000000000000000000cc" }),
+    ).toThrow("Pick a target section for the source section");
+    expect(() =>
+      promoteSchema.parse({ ...ids, toSectionId: "cmh00000000000000000000ff" }),
+    ).toThrow("Pick a target section for the source section");
+    expect(() => promoteSchema.parse({ ...ids, classId: "nope" })).toThrow();
   });
 });

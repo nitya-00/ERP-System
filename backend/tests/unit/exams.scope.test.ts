@@ -102,6 +102,42 @@ describe("grading", () => {
   });
 });
 
+describe("configurable grade scale", () => {
+  const scale = [
+    { label: "O", minPercent: 90 },
+    { label: "A", minPercent: 75 },
+    { label: "B", minPercent: 60 },
+    { label: "C", minPercent: 45 },
+    { label: "F", minPercent: 0 },
+  ];
+
+  it("grades from the school's bands instead of the built-in ones", () => {
+    expect(gradeFor(92, 100, 35, scale)?.grade).toBe("O");
+    expect(gradeFor(80, 100, 35, scale)?.grade).toBe("A");
+    expect(gradeFor(75, 100, 35, scale)?.grade).toBe("A"); // the minimum is inclusive
+    expect(gradeFor(46, 100, 35, scale)?.grade).toBe("C");
+    expect(gradeFor(10, 100, 35, scale)?.grade).toBe("F");
+  });
+
+  it("keeps pass/fail tied to the sheet's pass mark, not the bands", () => {
+    // 40% passes a 35-mark sheet even though the band below 45 is "F".
+    expect(gradeFor(40, 100, 35, scale)).toMatchObject({ passed: true, grade: "F" });
+    // A failing mark still reports the band letter alongside passed: false.
+    expect(gradeFor(70, 100, 75, scale)).toMatchObject({ passed: false, grade: "B" });
+  });
+
+  it("accepts unsorted bands and ignores an empty band list", () => {
+    const shuffled = [scale[3], scale[0], scale[4], scale[2], scale[1]];
+    expect(gradeFor(95, 100, 35, shuffled)?.grade).toBe("O");
+    expect(gradeFor(95, 100, 35, [])?.grade).toBe("A+");
+    expect(gradeFor(95, 100, 35, null)?.grade).toBe("A+");
+  });
+
+  it("still returns nothing for an unentered mark", () => {
+    expect(gradeFor(null, 100, 35, scale)).toBeNull();
+  });
+});
+
 describe("sheet summary", () => {
   it("summarises only entered marks and derives the average from records", () => {
     expect(summarizeSheet([null, 80, 40, 30], 100, 35)).toEqual({

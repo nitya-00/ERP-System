@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useApp } from "../../store/AppContext";
-import { classLabel, fmtDate, inr, gradeOf } from "../../data/db";
+import { classLabel, fmtDate, inr, gradeForPct } from "../../data/db";
 import { Avatar, Badge, Card, Icon, PageHead, Person, Stat, statusTone } from "../../components/ui";
 import { useFamily } from "../../store/family";
 
 export default function MyChildren() {
-  const { notices, classes, marks, payments, attendance, school, identity } = useApp();
+  const { notices, classes, marks, payments, attendance, school, identity, gradeScale } = useApp();
   const kids = useFamily();
   const [sel, setSel] = useState(kids[0]?.id ?? "");
 
@@ -100,7 +100,7 @@ export default function MyChildren() {
         <>
           <div className="grid g-4 mt">
             <Stat label="Attendance" value={`${pct}%`} icon="check" tone={pct >= 85 ? "bg-success" : "bg-warning"} foot={`${present} of ${att.length} days`} trend={pct >= 85 ? "up" : "down"} />
-            <Stat label="Academic Average" value={`${avg}%`} icon="chart" tone="bg-primary" foot={`Grade ${gradeOf(avg)}`} trend={avg >= 60 ? "up" : "down"} />
+            <Stat label="Academic Average" value={`${avg}%`} icon="chart" tone="bg-primary" foot={`Grade ${gradeForPct(avg, gradeScale)}`} trend={avg >= 60 ? "up" : "down"} />
             <Stat label="Fees Paid" value={inr(paid)} icon="wallet" tone="bg-info" foot={school.session} />
             <Stat label="Fees Due" value={inr(dues)} icon="bell" tone={dues ? "bg-danger" : "bg-success"} foot={dues ? "Pay before 30 Sep" : "All clear"} />
           </div>

@@ -429,6 +429,15 @@ export type ApiRoster = {
 
 /* --------------------------------- exams ------------------------------ */
 
+/** The school's configurable grade scale; `scale: null` means the default applies. */
+export type ApiGradeScale = {
+  scale: {
+    id: string;
+    name: string;
+    bands: { label: string; minPercent: number; gpa?: number | null }[];
+  } | null;
+};
+
 export type ApiExam = {
   id: string;
   name: string;
@@ -448,6 +457,8 @@ export type ApiSheet = {
   maxMarks: number;
   passMarks: number;
   status: "DRAFT" | "SUBMITTED" | "VERIFIED" | "PUBLISHED";
+  /** status changes the API currently allows for this sheet */
+  availableTransitions?: ("DRAFT" | "SUBMITTED" | "VERIFIED" | "PUBLISHED")[];
   exam: { id: string; name: string; examDate?: string | null };
   section: { id: string; name: string; class: { id: string; name: string } };
   subject: { id: string; code: string; name: string };
@@ -492,6 +503,9 @@ export function mapSheetMarks(sheets: ApiSheet[]): Mark[] {
       subject: sheet.subject.name,
       marks: m.marksObtained ?? 0,
       max: sheet.maxMarks,
+      sectionId: sheet.sectionId,
+      grade: m.result?.grade,
+      passed: m.result?.passed,
     })),
   );
 }
@@ -649,6 +663,8 @@ export function mapChildResults(rows: ApiChildResult[]): { exams: Exam[]; marks:
         subject: r.subject.name,
         marks: r.marksObtained ?? 0,
         max: r.maxMarks,
+        grade: r.result?.grade,
+        passed: r.result?.passed,
       });
     }
   }

@@ -43,6 +43,30 @@ export const updateStudentSchema = z.object(studentFields).partial();
 
 export const createEnrollmentSchema = enrollmentInputSchema;
 
+/**
+ * Year-end promotion: move a class's active roster into another class in a
+ * different academic year. With no source section the whole class moves and
+ * target sections match by name (Fifth – A becomes Sixth – A); with a source
+ * section the target section must be picked explicitly.
+ */
+export const promoteSchema = z
+  .object({
+    fromAcademicYearId: id,
+    classId: id,
+    sectionId: id.optional(),
+    toAcademicYearId: id,
+    toClassId: id,
+    toSectionId: id.optional(),
+  })
+  .refine((value) => value.fromAcademicYearId !== value.toAcademicYearId, {
+    message: "Promotion moves students into a different academic year.",
+    path: ["toAcademicYearId"],
+  })
+  .refine((value) => Boolean(value.sectionId) === Boolean(value.toSectionId), {
+    message: "Pick a target section for the source section, or leave both empty to match sections by name.",
+    path: ["toSectionId"],
+  });
+
 export const listStudentsQuerySchema = z.object({
   q: z.string().trim().max(100).optional(),
   classId: id.optional(),

@@ -6,6 +6,7 @@ import {
   guardianIdParamSchema,
   idParamSchema,
   listStudentsQuerySchema,
+  promoteSchema,
   updateStudentSchema,
 } from "./students.schema.js";
 import { linkGuardianSchema } from "../guardians/guardians.schema.js";
@@ -34,6 +35,10 @@ export async function patchStudent(req: Request, res: Response) {
 
 export async function postEnrollment(req: Request, res: Response) {
   return success(res, await students.addEnrollment(actor(req), idParamSchema.parse(req.params).id, createEnrollmentSchema.parse(req.body), req), 201);
+}
+
+export async function postPromotion(req: Request, res: Response) {
+  return success(res, await students.promote(actor(req), promoteSchema.parse(req.body), req), 201);
 }
 
 export async function postGuardianLink(req: Request, res: Response) {

@@ -72,18 +72,33 @@ export type GradeResult = {
   grade: string;
 };
 
+/** One configurable band from the school's active grade scale. */
+export type GradeBandValue = { label: string; minPercent: number };
+
 /**
  * Grades derive from the mark and the sheet's thresholds, never from a stored
  * value, so a threshold correction cannot leave stale grades behind.
+ *
+ * When the school has configured a grade scale, the scale's bands decide the
+ * letter (highest band whose inclusive minimum the percentage reaches); pass
+ * or fail stays a function of the sheet's pass mark. Without a scale the
+ * built-in default bands apply.
  */
 export function gradeFor(
   marksObtained: number | null,
   maxMarks: number,
   passMarks: number,
+  bands?: GradeBandValue[] | null,
 ): GradeResult | null {
   if (marksObtained === null || marksObtained === undefined) return null;
   const percentage = maxMarks === 0 ? 0 : Math.round((marksObtained / maxMarks) * 1000) / 10;
   const passed = marksObtained >= passMarks;
+  if (bands && bands.length > 0) {
+    // Sorted highest-first so the first band whose floor the percentage meets wins.
+    const sorted = [...bands].sort((a, b) => b.minPercent - a.minPercent);
+    const band = sorted.find(({ minPercent }) => percentage >= minPercent) ?? sorted[sorted.length - 1];
+    return { percentage, passed, grade: band.label };
+  }
   if (!passed) return { percentage, passed: false, grade: "F" };
   if (percentage >= 90) return { percentage, passed: true, grade: "A+" };
   if (percentage >= 80) return { percentage, passed: true, grade: "A" };

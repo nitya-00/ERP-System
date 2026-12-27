@@ -13,6 +13,7 @@ import type {
   createEnrollmentSchema,
   createStudentSchema,
   listStudentsQuerySchema,
+  promoteSchema,
   updateStudentSchema,
 } from "./students.schema.js";
 
@@ -21,6 +22,7 @@ type CreateStudent = z.infer<typeof createStudentSchema>;
 type UpdateStudent = z.infer<typeof updateStudentSchema>;
 type ListQuery = z.infer<typeof listStudentsQuerySchema>;
 type CreateEnrollment = z.infer<typeof createEnrollmentSchema>;
+type Promote = z.infer<typeof promoteSchema>;
 type LinkGuardian = z.infer<typeof linkGuardianSchema>;
 
 function missing(entity = "Student"): never {
@@ -221,6 +223,152 @@ export async function addEnrollment(actor: Actor, studentId: string, input: Crea
   });
 
   return enrollment;
+}
+
+/**
+ * Bulk year-end promotion. Every active enrolment in the source placement gets
+ * a NEW enrolment in the target year — the old row is marked PROMOTED and kept,
+ * so placement history is never rewritten. Students who already hold a
+ * target-year enrolment are skipped (the run is therefore safe to repeat), and
+ * a roll number that would collide in the target section is dropped rather
+ * than failing the whole batch.
+ */
+export async function promote(actor: Actor, input: Promote, request: Request) {
+  const [fromYear, toYear, fromClass, toClass] = await Promise.all([
+    repo.getAcademicYear(actor.schoolId, input.fromAcademicYearId),
+    repo.getAcademicYear(actor.schoolId, input.toAcademicYearId),
+    repo.getSchoolClass(actor.schoolId, input.classId),
+    repo.getSchoolClass(actor.schoolId, input.toClassId),
+  ]);
+  if (!fromYear) missing("Academic year");
+  if (!toYear) missing("Target academic year");
+  if (toYear.status === "CLOSED") {
+    throw new AppError("VALIDATION_ERROR", "That academic year is closed; students cannot be placed in it.", 400);
+  }
+  if (!fromClass) missing("Class");
+  if (!toClass) missing("Target class");
+
+  /* pair each source section with its target section */
+  const pairs = new Map<string, string>();
+  if (input.sectionId) {
+    const source = await repo.getSection(actor.schoolId, input.sectionId);
+    if (!source) missing("Section");
+    if (source.classId !== input.classId) {
+      throw new AppError("VALIDATION_ERROR", "That section does not belong to the selected class.", 400);
+    }
+    const target = input.toSectionId ? await repo.getSection(actor.schoolId, input.toSectionId) : null;
+    if (!target) missing("Target section");
+    if (target.classId !== input.toClassId) {
+      throw new AppError("VALIDATION_ERROR", "That target section does not belong to the target class.", 400);
+    }
+    pairs.set(source.id, target.id);
+  } else {
+    const [sourceSections, targetSections] = await Promise.all([
+      repo.listClassSections(actor.schoolId, input.classId),
+      repo.listClassSections(actor.schoolId, input.toClassId),
+    ]);
+    if (sourceSections.length === 0) {
+      throw new AppError("VALIDATION_ERROR", "The source class has no active sections.", 400);
+    }
+    for (const section of sourceSections) {
+      const match = targetSections.find((candidate) => candidate.name === section.name);
+      if (!match) {
+        throw new AppError(
+          "VALIDATION_ERROR",
+          `${toClass.name} has no section named "${section.name}" to promote ${fromClass.name} ${section.name} into.`,
+          400,
+        );
+      }
+      pairs.set(section.id, match.id);
+    }
+  }
+
+  const prisma = getPrisma();
+  const sourceEnrollments = await prisma.enrollment.findMany({
+    where: {
+      schoolId: actor.schoolId,
+      academicYearId: input.fromAcademicYearId,
+      classId: input.classId,
+      sectionId: { in: [...pairs.keys()] },
+      status: "ACTIVE",
+    },
+    orderBy: [{ sectionId: "asc" }, { rollNumber: "asc" }],
+    select: { id: true, studentId: true, sectionId: true, rollNumber: true },
+  });
+  if (sourceEnrollments.length === 0) {
+    throw new AppError("VALIDATION_ERROR", "No active students were found in that class for the source year.", 400);
+  }
+
+  const studentIds = sourceEnrollments.map(({ studentId }) => studentId);
+  const targetSectionIds = [...new Set(pairs.values())];
+  // Rolls already sitting in the target sections (the unique index is status-blind).
+  const [occupied, existing] = await Promise.all([
+    prisma.enrollment.findMany({
+      where: {
+        schoolId: actor.schoolId,
+        academicYearId: input.toAcademicYearId,
+        sectionId: { in: targetSectionIds },
+        rollNumber: { not: null },
+      },
+      select: { sectionId: true, rollNumber: true },
+    }),
+    prisma.enrollment.findMany({
+      where: { schoolId: actor.schoolId, academicYearId: input.toAcademicYearId, studentId: { in: studentIds } },
+      select: { studentId: true },
+    }),
+  ]);
+  const taken = new Set(occupied.map(({ sectionId, rollNumber }) => `${sectionId}|${rollNumber}`));
+  const alreadyPlaced = new Set(existing.map(({ studentId }) => studentId));
+
+  let promoted = 0;
+  let skipped = 0;
+  let rollAdjusted = 0;
+  const promotedStudentIds: string[] = [];
+
+  await prisma.$transaction(async (tx) => {
+    for (const enrollment of sourceEnrollments) {
+      if (alreadyPlaced.has(enrollment.studentId)) {
+        skipped += 1;
+        continue;
+      }
+      const toSectionId = pairs.get(enrollment.sectionId);
+      if (!toSectionId) continue;
+      let rollNumber = enrollment.rollNumber;
+      if (rollNumber && taken.has(`${toSectionId}|${rollNumber}`)) {
+        rollNumber = null;
+        rollAdjusted += 1;
+      }
+      if (rollNumber) taken.add(`${toSectionId}|${rollNumber}`);
+      await tx.enrollment.create({
+        data: {
+          schoolId: actor.schoolId,
+          studentId: enrollment.studentId,
+          academicYearId: input.toAcademicYearId,
+          classId: input.toClassId,
+          sectionId: toSectionId,
+          rollNumber,
+          status: "ACTIVE",
+        },
+      });
+      await tx.enrollment.update({ where: { id: enrollment.id }, data: { status: "PROMOTED" } });
+      promoted += 1;
+      promotedStudentIds.push(enrollment.studentId);
+    }
+  });
+
+  await audit(actor, request, "STUDENTS_PROMOTED", "ENROLLMENT", input.toClassId, {
+    newValue: {
+      fromAcademicYearId: input.fromAcademicYearId,
+      toAcademicYearId: input.toAcademicYearId,
+      fromClassId: input.classId,
+      toClassId: input.toClassId,
+      promoted,
+      skipped,
+      rollAdjusted,
+      studentIds: promotedStudentIds,
+    },
+  });
+  return { promoted, skipped, rollAdjusted };
 }
 
 /** Links a guardian to a student — the only thing that ever grants a parent access. */
