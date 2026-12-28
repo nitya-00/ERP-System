@@ -247,6 +247,38 @@ export type ApiStaff = {
   updatedAt?: string;
 };
 
+export type LeavePerson = {
+  id: string;
+  firstName: string;
+  middleName?: string | null;
+  lastName: string;
+  employeeNumber: string;
+};
+
+/** A leave application — applicant is a teacher XOR staff row from the API. */
+export type ApiLeave = {
+  id: string;
+  kind: "SICK" | "CASUAL" | "EARNED" | "UNPAID" | "OTHER";
+  startDate: string;
+  endDate: string;
+  days: number;
+  reason?: string | null;
+  status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+  decisionNote?: string | null;
+  decidedAt?: string | null;
+  decidedBy?: { id: string; displayName?: string | null; email: string } | null;
+  teacher?: LeavePerson | null;
+  staff?: LeavePerson | null;
+  createdAt?: string;
+};
+
+/** Which side of the house the applicant is on, for badges and labels. */
+export function leaveApplicant(row: ApiLeave): { person: LeavePerson; side: "Teacher" | "Staff" } | null {
+  if (row.teacher) return { person: row.teacher, side: "Teacher" };
+  if (row.staff) return { person: row.staff, side: "Staff" };
+  return null;
+}
+
 /**
  * Class-teacher names per section id (or class id for section-less classes),
  * derived from assignments marked `isClassTeacher` — feeds ClassRow.classTeacher.

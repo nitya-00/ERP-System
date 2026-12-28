@@ -6,6 +6,7 @@ import Admissions from "./pages/admin/Admissions";
 import Students from "./pages/admin/Students";
 import TeachersClasses from "./pages/admin/Teachers";
 import Staff from "./pages/admin/Staff";
+import AdminLeave from "./pages/admin/Leave";
 import Fees from "./pages/admin/Fees";
 import Exams from "./pages/admin/Exams";
 import Reports from "./pages/admin/Reports";
@@ -17,6 +18,7 @@ import TeacherClasses from "./pages/teacher/MyClasses";
 import TeacherClassDetail from "./pages/teacher/ClassDetail";
 import TeacherAttendance from "./pages/teacher/Attendance";
 import TeacherMarks from "./pages/teacher/Marks";
+import TeacherLeave from "./pages/teacher/Leave";
 import TeacherTimetable from "./pages/teacher/Timetable";
 import MyChildren from "./pages/parent/MyChildren";
 import ParentFees from "./pages/parent/Fees";
@@ -31,6 +33,7 @@ const titles: Record<string, string> = {
   "/admin/students": "Students",
   "/admin/teachers": "Teachers & Classes",
   "/admin/staff": "Staff",
+  "/admin/leave": "Leave",
   "/admin/fees": "Fees",
   "/admin/exams": "Exams & Results",
   "/admin/reports": "Reports",
@@ -42,6 +45,7 @@ const titles: Record<string, string> = {
   "/teacher/classes": "My Classes",
   "/teacher/attendance": "Attendance",
   "/teacher/marks": "Marks",
+  "/teacher/leave": "Leave",
   "/teacher/timetable": "Timetable",
   "/teacher/notices": "Notices",
   "/teacher/notifications": "Notifications",
@@ -106,6 +110,7 @@ export default function App() {
         <Route path="students" element={<Students />} />
         <Route path="teachers" element={<TeachersClasses />} />
         <Route path="staff" element={<Staff />} />
+        <Route path="leave" element={<AdminLeave />} />
         <Route path="fees" element={<Fees />} />
         <Route path="exams" element={<Exams />} />
         <Route path="reports" element={<Reports />} />
@@ -120,6 +125,7 @@ export default function App() {
         <Route path="classes/:classId" element={<TeacherClassDetail />} />
         <Route path="attendance" element={<TeacherAttendance />} />
         <Route path="marks" element={<TeacherMarks />} />
+        <Route path="leave" element={<TeacherLeave />} />
         <Route path="timetable" element={<TeacherTimetable />} />
         <Route path="notices" element={<Notices title="Notices" />} />
         <Route path="notifications" element={<Notifications title="Notifications" />} />

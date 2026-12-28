@@ -20,6 +20,7 @@ export const NAV: Record<string, { label: string; items: NavItem[] }[]> = {
         { to: "/admin/students", label: "Students", icon: "users" },
         { to: "/admin/teachers", label: "Teachers & Classes", icon: "cap" },
         { to: "/admin/staff", label: "Staff", icon: "book" },
+        { to: "/admin/leave", label: "Leave", icon: "calendar" },
       ],
     },
     {
@@ -54,6 +55,7 @@ export const NAV: Record<string, { label: string; items: NavItem[] }[]> = {
         { to: "/teacher/attendance", label: "Attendance", icon: "check" },
         { to: "/teacher/marks", label: "Marks", icon: "edit" },
         { to: "/teacher/timetable", label: "Timetable", icon: "calendar" },
+        { to: "/teacher/leave", label: "Leave", icon: "clock" },
       ],
     },
     {

@@ -50,6 +50,7 @@ import {
   type ApiSchool,
   type ApiSheet,
   type ApiStaff,
+  type ApiLeave,
   type ApiStudent,
   type ApiTeacher,
 } from "../api/mappers";
@@ -111,6 +112,8 @@ type DataState = {
   students: Student[];
   teachers: Teacher[];
   staff: ApiStaff[];
+  /** leave applications — teacher: own; admin: school-wide */
+  leave: ApiLeave[];
   exams: Exam[];
   marks: Mark[];
   sheets: ApiSheet[];
@@ -136,6 +139,7 @@ const emptyData = (): DataState => ({
   students: [],
   teachers: [],
   staff: [],
+  leave: [],
   exams: [],
   marks: [],
   sheets: [],
@@ -170,6 +174,8 @@ type Ctx = {
   teachers: Teacher[];
   /** non-teaching employees (admin-only, STAFF_MANAGE) */
   staff: ApiStaff[];
+  /** leave requests — own for teachers, all for admins */
+  leave: ApiLeave[];
   classes: ClassRow[];
   /** raw setup classes — id lookups for mutations (assignments, enrollment) */
   apiClasses: ApiClass[];
@@ -222,6 +228,22 @@ type Ctx = {
   }) => Promise<{ promoted: number; skipped: number; rollAdjusted: number }>;
   /** create or update a staff record; `id` present → PATCH, absent → POST */
   saveStaff: (input: Partial<ApiStaff> & { employeeNumber: string; firstName: string; lastName: string }, id?: string) => Promise<void>;
+  /** teacher self-service: POST /leave/mine (applicant comes from the session) */
+  applyLeave: (input: { kind: ApiLeave["kind"]; startDate: string; endDate: string; reason?: string }) => Promise<void>;
+  /** admin records leave for a teacher or staff member */
+  recordLeave: (input: {
+    kind: ApiLeave["kind"];
+    startDate: string;
+    endDate: string;
+    reason?: string;
+    teacherId?: string;
+    staffId?: string;
+    status?: "PENDING" | "APPROVED";
+  }) => Promise<void>;
+  /** admin: PENDING → APPROVED/REJECTED with an optional note */
+  decideLeave: (id: string, status: "APPROVED" | "REJECTED", note?: string) => Promise<void>;
+  /** owner withdraws a pending request (admins may too) */
+  cancelLeave: (id: string) => Promise<void>;
   addStudent: (s: Omit<Student, "id" | "admNo" | "photoClass">) => Promise<void>;
   decideApplication: (id: string, status: Application["status"]) => Promise<void>;
   addPayment: (invoiceId: string, p: { amount: number; method: string; receiptNumber?: string }) => Promise<void>;
@@ -321,9 +343,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
         base.push(apiGet("/attendance/sessions?limit=100").then((d) => ["sessions", d] as [string, unknown]));
         base.push(apiGet("/exams?limit=100").then((d) => ["exams", d] as [string, unknown]));
+        if (can("LEAVE_MANAGE")) base.push(apiGet("/leave").then((d) => ["leave", d] as [string, unknown]));
       } else if (role === "teacher") {
         base.push(apiGet<ApiTeacher>("/teachers/me").then((d) => ["me", d] as [string, unknown]));
         base.push(apiGet("/exams?limit=100").then((d) => ["exams", d] as [string, unknown]));
+        base.push(apiGet("/leave/mine").then((d) => ["leave", d] as [string, unknown]));
       } else {
         // parent — only guardian-linked children and their own scope
         base.push(apiGet("/children").then((d) => ["children", d] as [string, unknown]));
@@ -466,6 +490,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         students,
         teachers: apiTeachers.map(mapTeacher),
         staff: (bag.get("staff") as ApiStaff[] | undefined) ?? [],
+        leave: (bag.get("leave") as ApiLeave[] | undefined) ?? [],
         exams,
         marks,
         sheets,
@@ -792,6 +817,76 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [toast],
   );
 
+  const reloadLeave = useCallback(async () => {
+    const path = auth.role === "teacher" ? "/leave/mine" : "/leave";
+    const list = await apiGet<ApiLeave[]>(path);
+    setData((s) => ({ ...s, leave: list }));
+  }, [auth.role]);
+
+  const applyLeave = useCallback(
+    async (input: { kind: ApiLeave["kind"]; startDate: string; endDate: string; reason?: string }) => {
+      try {
+        await apiPost("/leave/mine", input);
+        toast("Leave request submitted");
+        await reloadLeave();
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Unable to submit the leave request.");
+        throw error;
+      }
+    },
+    [reloadLeave, toast],
+  );
+
+  const recordLeave = useCallback(
+    async (input: {
+      kind: ApiLeave["kind"];
+      startDate: string;
+      endDate: string;
+      reason?: string;
+      teacherId?: string;
+      staffId?: string;
+      status?: "PENDING" | "APPROVED";
+    }) => {
+      try {
+        await apiPost("/leave", input);
+        toast(input.status === "APPROVED" ? "Leave recorded and approved" : "Leave recorded as pending");
+        await reloadLeave();
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Unable to record the leave.");
+        throw error;
+      }
+    },
+    [reloadLeave, toast],
+  );
+
+  const decideLeave = useCallback(
+    async (id: string, status: "APPROVED" | "REJECTED", note?: string) => {
+      try {
+        await apiPost(`/leave/${id}/decision`, { status, note: note || null });
+        toast(status === "APPROVED" ? "Leave approved" : "Leave rejected");
+        await reloadLeave();
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Unable to decide on the leave request.");
+        throw error;
+      }
+    },
+    [reloadLeave, toast],
+  );
+
+  const cancelLeave = useCallback(
+    async (id: string) => {
+      try {
+        await apiPost(`/leave/${id}/cancel`, {});
+        toast("Leave request withdrawn");
+        await reloadLeave();
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Unable to withdraw the leave request.");
+        throw error;
+      }
+    },
+    [reloadLeave, toast],
+  );
+
   const addStudent = useCallback(async (s: Omit<Student, "id" | "admNo" | "photoClass">) => {
     try {
       const [firstName, ...rest] = s.name.trim().split(/\s+/);
@@ -980,6 +1075,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       students: data.students,
       teachers: data.teachers,
       staff: data.staff,
+      leave: data.leave,
       classes: data.classes,
       apiClasses: data.apiClasses,
       currentYearId: data.currentYearId,
@@ -1013,6 +1109,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       resetGradeScale,
       promoteStudents,
       saveStaff,
+      applyLeave,
+      recordLeave,
+      decideLeave,
+      cancelLeave,
       addStudent,
       decideApplication,
       addPayment,
