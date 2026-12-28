@@ -67,6 +67,17 @@ enum LeaveStatus {
   @@schema("erp")
 }
 
+/**
+ * A monthly payroll run moves forward only: DRAFT (editable, regenerable)
+ * → POSTED (payslips final) → PAID (money out the door). Never backwards.
+ */
+enum PayrollRunStatus {
+  DRAFT
+  POSTED
+  PAID
+  @@schema("erp")
+}
+
 enum AssignmentStatus {
   ACTIVE
   INACTIVE
@@ -210,6 +221,9 @@ model School {
   teachers      Teacher[]
   staff         Staff[]
   leaveApplications LeaveApplication[]
+  salaryStructures SalaryStructure[]
+  payrollRuns   PayrollRun[]
+  payslips      Payslip[]
   gradeScales   GradeScale[]
   @@schema("erp")
 }
@@ -497,6 +511,8 @@ model Teacher {
   school         School        @relation(fields: [schoolId], references: [id], onDelete: Restrict)
   assignments    TeacherAssignment[]
   leaveApplications LeaveApplication[]
+  salaryStructures SalaryStructure[]
+  payslips       Payslip[]
 
   @@unique([schoolId, employeeNumber])
   @@index([schoolId, status])
@@ -550,6 +566,8 @@ model Staff {
   updatedAt      DateTime    @updatedAt
   school         School      @relation(fields: [schoolId], references: [id], onDelete: Restrict)
   leaveApplications LeaveApplication[]
+  salaryStructures SalaryStructure[]
+  payslips       Payslip[]
 
   @@unique([schoolId, employeeNumber])
   @@index([schoolId, status])
@@ -586,6 +604,90 @@ model LeaveApplication {
   @@index([schoolId, status])
   @@index([schoolId, teacherId])
   @@index([schoolId, staffId])
+  @@schema("erp")
+}
+
+/**
+ * Monthly salary for one teacher or staff member — exactly one person link,
+ * like LeaveApplication. One structure per person (partial unique: Postgres
+ * treats the unused side's NULL as distinct). Amounts are rupees with paise.
+ */
+model SalaryStructure {
+  id          String       @id @default(cuid())
+  schoolId    String
+  teacherId   String?
+  staffId     String?
+  base        Decimal      @db.Decimal(10, 2)
+  allowances  Decimal      @db.Decimal(10, 2) @default(0)
+  status      RecordStatus @default(ACTIVE)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  school      School       @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  teacher     Teacher?     @relation(fields: [teacherId], references: [id], onDelete: Restrict)
+  staff       Staff?       @relation(fields: [staffId], references: [id], onDelete: Restrict)
+
+  @@unique([schoolId, teacherId])
+  @@unique([schoolId, staffId])
+  @@index([schoolId, status])
+  @@schema("erp")
+}
+
+/**
+ * One month's payroll for the whole school. Exactly one run per school per
+ * month (unique): a month is regenerated in place while DRAFT, never
+ * re-created after posting.
+ */
+model PayrollRun {
+  id          String            @id @default(cuid())
+  schoolId    String
+  year        Int
+  /** 1..12 */
+  month       Int
+  status      PayrollRunStatus  @default(DRAFT)
+  note        String?
+  createdById String?
+  postedAt    DateTime?
+  paidAt      DateTime?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  school      School            @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  payslips    Payslip[]
+
+  @@unique([schoolId, year, month])
+  @@index([schoolId, status])
+  @@schema("erp")
+}
+
+/**
+ * One person's pay in one run — derived from their ACTIVE salary structure
+ * and approved UNPAID leave overlapping the month. `otherDeduction` is the
+ * admin's manual adjustment (advance recovery, penalty) and only editable
+ * while the run is DRAFT.
+ */
+model Payslip {
+  id              String   @id @default(cuid())
+  schoolId        String
+  runId           String
+  teacherId       String?
+  staffId         String?
+  base            Decimal  @db.Decimal(10, 2)
+  allowances      Decimal  @db.Decimal(10, 2)
+  gross           Decimal  @db.Decimal(10, 2)
+  /** approved UNPAID leave days inside this month */
+  unpaidLeaveDays Int      @default(0)
+  leaveDeduction  Decimal  @db.Decimal(10, 2) @default(0)
+  otherDeduction  Decimal  @db.Decimal(10, 2) @default(0)
+  net             Decimal  @db.Decimal(10, 2)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  school          School   @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  run             PayrollRun @relation(fields: [runId], references: [id], onDelete: Restrict)
+  teacher         Teacher? @relation(fields: [teacherId], references: [id], onDelete: Restrict)
+  staff           Staff?   @relation(fields: [staffId], references: [id], onDelete: Restrict)
+
+  @@unique([runId, teacherId])
+  @@unique([runId, staffId])
+  @@index([schoolId, runId])
   @@schema("erp")
 }
 

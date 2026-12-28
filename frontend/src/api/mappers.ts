@@ -279,6 +279,83 @@ export function leaveApplicant(row: ApiLeave): { person: LeavePerson; side: "Tea
   return null;
 }
 
+/** Person fragment embedded in salary structures and payslips. */
+export type PayrollPerson = {
+  id: string;
+  firstName: string;
+  middleName?: string | null;
+  lastName: string;
+  employeeNumber: string;
+  status?: string;
+};
+
+/** Salary structure — Decimal money arrives as strings; person is teacher XOR staff. */
+export type ApiSalaryStructure = {
+  id: string;
+  base: string;
+  allowances: string;
+  status: "ACTIVE" | "INACTIVE";
+  teacher?: PayrollPerson | null;
+  staff?: PayrollPerson | null;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export function structurePerson(row: ApiSalaryStructure): { person: PayrollPerson; side: "Teacher" | "Staff" } | null {
+  if (row.teacher) return { person: row.teacher, side: "Teacher" };
+  if (row.staff) return { person: row.staff, side: "Staff" };
+  return null;
+}
+
+/** One month's payroll run — the list row carries count and summed net. */
+export type ApiPayrollRun = {
+  id: string;
+  year: number;
+  month: number;
+  status: "DRAFT" | "POSTED" | "PAID";
+  note?: string | null;
+  postedAt?: string | null;
+  paidAt?: string | null;
+  createdAt?: string;
+  payslipCount: number;
+  totalNet: number;
+};
+
+/** One person's line in a run — amounts already numbers from the API. */
+export type ApiPayslipRow = {
+  id: string;
+  side: "Teacher" | "Staff";
+  personId: string | null;
+  name: string;
+  employeeNumber: string;
+  base: number;
+  allowances: number;
+  gross: number;
+  unpaidLeaveDays: number;
+  leaveDeduction: number;
+  otherDeduction: number;
+  net: number;
+};
+
+export type ApiPayrollRunDetail = {
+  id: string;
+  year: number;
+  month: number;
+  status: "DRAFT" | "POSTED" | "PAID";
+  note?: string | null;
+  postedAt?: string | null;
+  paidAt?: string | null;
+  payslips: ApiPayslipRow[];
+  totals: { gross: number; leaveDeduction: number; otherDeduction: number; net: number };
+};
+
+export const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
+export const monthLabel = (year: number, month: number) => `${MONTH_NAMES[month - 1]} ${year}`;
+
 /**
  * Class-teacher names per section id (or class id for section-less classes),
  * derived from assignments marked `isClassTeacher` — feeds ClassRow.classTeacher.

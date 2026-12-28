@@ -24,6 +24,7 @@ export const PERMISSIONS = {
   STAFF_MANAGE: "STAFF_MANAGE",
   LEAVE_APPLY_SELF: "LEAVE_APPLY_SELF",
   LEAVE_MANAGE: "LEAVE_MANAGE",
+  PAYROLL_MANAGE: "PAYROLL_MANAGE",
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

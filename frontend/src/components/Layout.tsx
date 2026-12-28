@@ -32,7 +32,10 @@ export const NAV: Record<string, { label: string; items: NavItem[] }[]> = {
     },
     {
       label: "Finance",
-      items: [{ to: "/admin/fees", label: "Fees", icon: "wallet" }],
+      items: [
+        { to: "/admin/fees", label: "Fees", icon: "wallet" },
+        { to: "/admin/payroll", label: "Payroll", icon: "money" },
+      ],
     },
     {
       label: "Communication",

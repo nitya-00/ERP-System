@@ -51,6 +51,9 @@ import {
   type ApiSheet,
   type ApiStaff,
   type ApiLeave,
+  type ApiSalaryStructure,
+  type ApiPayrollRun,
+  type ApiPayrollRunDetail,
   type ApiStudent,
   type ApiTeacher,
 } from "../api/mappers";
@@ -114,6 +117,10 @@ type DataState = {
   staff: ApiStaff[];
   /** leave applications — teacher: own; admin: school-wide */
   leave: ApiLeave[];
+  /** salary structures (admin, behind the finance vault) */
+  salaryStructures: ApiSalaryStructure[];
+  /** monthly payroll runs (admin, behind the finance vault) */
+  payrollRuns: ApiPayrollRun[];
   exams: Exam[];
   marks: Mark[];
   sheets: ApiSheet[];
@@ -140,6 +147,8 @@ const emptyData = (): DataState => ({
   teachers: [],
   staff: [],
   leave: [],
+  salaryStructures: [],
+  payrollRuns: [],
   exams: [],
   marks: [],
   sheets: [],
@@ -176,6 +185,10 @@ type Ctx = {
   staff: ApiStaff[];
   /** leave requests — own for teachers, all for admins */
   leave: ApiLeave[];
+  /** salary structures — admin only, finance vault (PAYROLL_MANAGE) */
+  salaryStructures: ApiSalaryStructure[];
+  /** monthly payroll runs — admin only, finance vault (PAYROLL_MANAGE) */
+  payrollRuns: ApiPayrollRun[];
   classes: ClassRow[];
   /** raw setup classes — id lookups for mutations (assignments, enrollment) */
   apiClasses: ApiClass[];
@@ -244,6 +257,21 @@ type Ctx = {
   decideLeave: (id: string, status: "APPROVED" | "REJECTED", note?: string) => Promise<void>;
   /** owner withdraws a pending request (admins may too) */
   cancelLeave: (id: string) => Promise<void>;
+  /** create or edit a salary structure; `id` present → PATCH, absent → POST */
+  saveSalaryStructure: (
+    input: { teacherId?: string; staffId?: string; base: number; allowances?: number; status?: "ACTIVE" | "INACTIVE" },
+    id?: string,
+  ) => Promise<void>;
+  /** generate a month's DRAFT run from active structures and unpaid leave */
+  generatePayrollRun: (year: number, month: number, note?: string) => Promise<void>;
+  /** forward-only: DRAFT → POSTED → PAID */
+  transitionPayrollRun: (id: string, status: "POSTED" | "PAID") => Promise<void>;
+  /** DRAFT only: recompute payslips from current structures and leave */
+  regeneratePayrollRun: (id: string) => Promise<void>;
+  /** DRAFT only: manual per-person deduction (advance recovery, penalty) */
+  savePayslipDeduction: (id: string, otherDeduction: number) => Promise<void>;
+  /** run detail with payslip rows, fetched on demand when a run is opened */
+  getPayrollRun: (id: string) => Promise<ApiPayrollRunDetail>;
   addStudent: (s: Omit<Student, "id" | "admNo" | "photoClass">) => Promise<void>;
   decideApplication: (id: string, status: Application["status"]) => Promise<void>;
   addPayment: (invoiceId: string, p: { amount: number; method: string; receiptNumber?: string }) => Promise<void>;
@@ -326,20 +354,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (can("TEACHERS_MANAGE")) base.push(apiGet("/teachers").then((d) => ["teachers", d] as [string, unknown]));
         if (can("STAFF_MANAGE")) base.push(apiGet("/staff").then((d) => ["staff", d] as [string, unknown]));
         if (can("ADMIN_ADMISSIONS_MANAGE")) base.push(apiGet("/admissions?limit=100").then((d) => ["apps", d] as [string, unknown]));
+        // The finance vault may be closed: carry the lock state instead of
+        // failing the whole refresh — every other list still loads.
+        const vaultFetch = (path: string, key: string) =>
+          apiGet(path)
+            .then((d) => [key, d] as [string, unknown])
+            .catch((error: unknown) => {
+              if (error instanceof ApiError && error.code === "VAULT_REQUIRED") {
+                return ["vaultLocked", true] as [string, unknown];
+              }
+              throw error;
+            });
         if (can("ADMIN_FEES_MANAGE")) {
-          // The finance vault may be closed: carry the lock state instead of
-          // failing the whole refresh — every other list still loads.
-          const feeFetch = (path: string, key: string) =>
-            apiGet(path)
-              .then((d) => [key, d] as [string, unknown])
-              .catch((error: unknown) => {
-                if (error instanceof ApiError && error.code === "VAULT_REQUIRED") {
-                  return ["vaultLocked", true] as [string, unknown];
-                }
-                throw error;
-              });
-          base.push(feeFetch("/fees/invoices?limit=100", "payments"));
-          base.push(feeFetch("/fees/structures?limit=100", "structures"));
+          base.push(vaultFetch("/fees/invoices?limit=100", "payments"));
+          base.push(vaultFetch("/fees/structures?limit=100", "structures"));
+        }
+        if (can("PAYROLL_MANAGE")) {
+          // Same lock contract as fees: a closed vault keeps the arrays empty
+          // and flips financeLocked instead of failing the whole refresh.
+          base.push(vaultFetch("/payroll/structures", "salaryStructures"));
+          base.push(vaultFetch("/payroll/runs", "payrollRuns"));
         }
         base.push(apiGet("/attendance/sessions?limit=100").then((d) => ["sessions", d] as [string, unknown]));
         base.push(apiGet("/exams?limit=100").then((d) => ["exams", d] as [string, unknown]));
@@ -491,6 +525,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         teachers: apiTeachers.map(mapTeacher),
         staff: (bag.get("staff") as ApiStaff[] | undefined) ?? [],
         leave: (bag.get("leave") as ApiLeave[] | undefined) ?? [],
+        salaryStructures: (bag.get("salaryStructures") as ApiSalaryStructure[] | undefined) ?? [],
+        payrollRuns: (bag.get("payrollRuns") as ApiPayrollRun[] | undefined) ?? [],
         exams,
         marks,
         sheets,
@@ -887,6 +923,89 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [reloadLeave, toast],
   );
 
+  const reloadPayroll = useCallback(async () => {
+    const [structures, runs] = await Promise.all([
+      apiGet<ApiSalaryStructure[]>("/payroll/structures"),
+      apiGet<ApiPayrollRun[]>("/payroll/runs"),
+    ]);
+    setData((s) => ({ ...s, salaryStructures: structures, payrollRuns: runs }));
+  }, []);
+
+  const saveSalaryStructure = useCallback(
+    async (
+      input: { teacherId?: string; staffId?: string; base: number; allowances?: number; status?: "ACTIVE" | "INACTIVE" },
+      id?: string,
+    ) => {
+      try {
+        if (id) await apiPatch(`/payroll/structures/${id}`, input);
+        else await apiPost("/payroll/structures", input);
+        toast(id ? "Salary structure updated" : "Salary structure created");
+        await reloadPayroll();
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Unable to save the salary structure.");
+        throw error;
+      }
+    },
+    [reloadPayroll, toast],
+  );
+
+  const generatePayrollRun = useCallback(
+    async (year: number, month: number, note?: string) => {
+      try {
+        await apiPost("/payroll/runs", { year, month, note: note || null });
+        toast("Payroll run generated");
+        await reloadPayroll();
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Unable to generate the payroll run.");
+        throw error;
+      }
+    },
+    [reloadPayroll, toast],
+  );
+
+  const transitionPayrollRun = useCallback(
+    async (id: string, status: "POSTED" | "PAID") => {
+      try {
+        await apiPatch(`/payroll/runs/${id}`, { status });
+        toast(status === "POSTED" ? "Payroll run posted — payslips are final" : "Payroll run marked paid");
+        await reloadPayroll();
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Unable to update the payroll run.");
+        throw error;
+      }
+    },
+    [reloadPayroll, toast],
+  );
+
+  const regeneratePayrollRun = useCallback(
+    async (id: string) => {
+      try {
+        await apiPost(`/payroll/runs/${id}/regenerate`, {});
+        toast("Draft run regenerated from current structures");
+        await reloadPayroll();
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Unable to regenerate the payroll run.");
+        throw error;
+      }
+    },
+    [reloadPayroll, toast],
+  );
+
+  const savePayslipDeduction = useCallback(
+    async (id: string, otherDeduction: number) => {
+      try {
+        await apiPatch(`/payroll/payslips/${id}`, { otherDeduction });
+        toast("Payslip adjustment saved");
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Unable to save the adjustment.");
+        throw error;
+      }
+    },
+    [toast],
+  );
+
+  const getPayrollRun = useCallback(async (id: string) => apiGet<ApiPayrollRunDetail>(`/payroll/runs/${id}`), []);
+
   const addStudent = useCallback(async (s: Omit<Student, "id" | "admNo" | "photoClass">) => {
     try {
       const [firstName, ...rest] = s.name.trim().split(/\s+/);
@@ -1076,6 +1195,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       teachers: data.teachers,
       staff: data.staff,
       leave: data.leave,
+      salaryStructures: data.salaryStructures,
+      payrollRuns: data.payrollRuns,
       classes: data.classes,
       apiClasses: data.apiClasses,
       currentYearId: data.currentYearId,
@@ -1113,6 +1234,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       recordLeave,
       decideLeave,
       cancelLeave,
+      saveSalaryStructure,
+      generatePayrollRun,
+      transitionPayrollRun,
+      regeneratePayrollRun,
+      savePayslipDeduction,
+      getPayrollRun,
       addStudent,
       decideApplication,
       addPayment,
