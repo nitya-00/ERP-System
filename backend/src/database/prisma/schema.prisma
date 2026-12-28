@@ -41,6 +41,15 @@ enum TeacherStatus {
   @@schema("erp")
 }
 
+/** Non-teaching employee records: admin office, support, drivers, aides. */
+enum StaffStatus {
+  ACTIVE
+  ON_LEAVE
+  INACTIVE
+  LEFT
+  @@schema("erp")
+}
+
 enum AssignmentStatus {
   ACTIVE
   INACTIVE
@@ -182,6 +191,7 @@ model School {
   sections      Section[]
   subjects      Subject[]
   teachers      Teacher[]
+  staff         Staff[]
   gradeScales   GradeScale[]
   @@schema("erp")
 }
@@ -494,6 +504,34 @@ model TeacherAssignment {
 
   @@unique([teacherId, academicYearId, classId, sectionId, subjectId])
   @@index([schoolId, academicYearId, classId, sectionId, status])
+  @@schema("erp")
+}
+
+/**
+ * A non-teaching employee. Person record only — staff have no portal login in
+ * the three-role model, so there is no userId link and no login provisioning.
+ * Left employees stay as rows with status LEFT; nothing is hard-deleted.
+ */
+model Staff {
+  id             String      @id @default(cuid())
+  schoolId       String
+  employeeNumber String
+  firstName      String
+  middleName     String?
+  lastName       String
+  email          String?
+  phone          String?
+  department     String?
+  designation    String?
+  qualification  String?
+  joinDate       DateTime?
+  status         StaffStatus @default(ACTIVE)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  school         School      @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@unique([schoolId, employeeNumber])
+  @@index([schoolId, status])
   @@schema("erp")
 }
 

@@ -5,6 +5,7 @@ import AdminDashboard from "./pages/admin/Dashboard";
 import Admissions from "./pages/admin/Admissions";
 import Students from "./pages/admin/Students";
 import TeachersClasses from "./pages/admin/Teachers";
+import Staff from "./pages/admin/Staff";
 import Fees from "./pages/admin/Fees";
 import Exams from "./pages/admin/Exams";
 import Reports from "./pages/admin/Reports";
@@ -29,6 +30,7 @@ const titles: Record<string, string> = {
   "/admin/admissions": "Admissions",
   "/admin/students": "Students",
   "/admin/teachers": "Teachers & Classes",
+  "/admin/staff": "Staff",
   "/admin/fees": "Fees",
   "/admin/exams": "Exams & Results",
   "/admin/reports": "Reports",
@@ -103,6 +105,7 @@ export default function App() {
         <Route path="admissions" element={<Admissions />} />
         <Route path="students" element={<Students />} />
         <Route path="teachers" element={<TeachersClasses />} />
+        <Route path="staff" element={<Staff />} />
         <Route path="fees" element={<Fees />} />
         <Route path="exams" element={<Exams />} />
         <Route path="reports" element={<Reports />} />

@@ -19,6 +19,7 @@ export const NAV: Record<string, { label: string; items: NavItem[] }[]> = {
       items: [
         { to: "/admin/students", label: "Students", icon: "users" },
         { to: "/admin/teachers", label: "Teachers & Classes", icon: "cap" },
+        { to: "/admin/staff", label: "Staff", icon: "book" },
       ],
     },
     {

@@ -49,6 +49,7 @@ import {
   type ApiGradeScale,
   type ApiSchool,
   type ApiSheet,
+  type ApiStaff,
   type ApiStudent,
   type ApiTeacher,
 } from "../api/mappers";
@@ -109,6 +110,7 @@ type DataState = {
   gradeScale: GradeBand[] | null;
   students: Student[];
   teachers: Teacher[];
+  staff: ApiStaff[];
   exams: Exam[];
   marks: Mark[];
   sheets: ApiSheet[];
@@ -133,6 +135,7 @@ const emptyData = (): DataState => ({
   gradeScale: null,
   students: [],
   teachers: [],
+  staff: [],
   exams: [],
   marks: [],
   sheets: [],
@@ -165,6 +168,8 @@ type Ctx = {
   school: SchoolView;
   students: Student[];
   teachers: Teacher[];
+  /** non-teaching employees (admin-only, STAFF_MANAGE) */
+  staff: ApiStaff[];
   classes: ClassRow[];
   /** raw setup classes — id lookups for mutations (assignments, enrollment) */
   apiClasses: ApiClass[];
@@ -215,6 +220,8 @@ type Ctx = {
     toClassId: string;
     toSectionId?: string;
   }) => Promise<{ promoted: number; skipped: number; rollAdjusted: number }>;
+  /** create or update a staff record; `id` present → PATCH, absent → POST */
+  saveStaff: (input: Partial<ApiStaff> & { employeeNumber: string; firstName: string; lastName: string }, id?: string) => Promise<void>;
   addStudent: (s: Omit<Student, "id" | "admNo" | "photoClass">) => Promise<void>;
   decideApplication: (id: string, status: Application["status"]) => Promise<void>;
   addPayment: (invoiceId: string, p: { amount: number; method: string; receiptNumber?: string }) => Promise<void>;
@@ -295,6 +302,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (role === "admin") {
         if (can("ADMIN_STUDENT_VIEW")) base.push(apiGet("/students?limit=100").then((d) => ["students", d] as [string, unknown]));
         if (can("TEACHERS_MANAGE")) base.push(apiGet("/teachers").then((d) => ["teachers", d] as [string, unknown]));
+        if (can("STAFF_MANAGE")) base.push(apiGet("/staff").then((d) => ["staff", d] as [string, unknown]));
         if (can("ADMIN_ADMISSIONS_MANAGE")) base.push(apiGet("/admissions?limit=100").then((d) => ["apps", d] as [string, unknown]));
         if (can("ADMIN_FEES_MANAGE")) {
           // The finance vault may be closed: carry the lock state instead of
@@ -457,6 +465,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         gradeScale: (bag.get("gradeScale") as ApiGradeScale | undefined)?.scale?.bands ?? null,
         students,
         teachers: apiTeachers.map(mapTeacher),
+        staff: (bag.get("staff") as ApiStaff[] | undefined) ?? [],
         exams,
         marks,
         sheets,
@@ -767,6 +776,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [toast],
   );
 
+  const saveStaff = useCallback(
+    async (input: Partial<ApiStaff> & { employeeNumber: string; firstName: string; lastName: string }, id?: string) => {
+      try {
+        if (id) await apiPatch(`/staff/${id}`, input);
+        else await apiPost("/staff", input);
+        toast(id ? "Staff record updated" : "Staff record created");
+        const list = await apiGet<ApiStaff[]>("/staff");
+        setData((s) => ({ ...s, staff: list }));
+      } catch (error) {
+        toast(error instanceof Error ? error.message : "Unable to save the staff record.");
+        throw error;
+      }
+    },
+    [toast],
+  );
+
   const addStudent = useCallback(async (s: Omit<Student, "id" | "admNo" | "photoClass">) => {
     try {
       const [firstName, ...rest] = s.name.trim().split(/\s+/);
@@ -954,6 +979,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       school: data.school,
       students: data.students,
       teachers: data.teachers,
+      staff: data.staff,
       classes: data.classes,
       apiClasses: data.apiClasses,
       currentYearId: data.currentYearId,
@@ -986,6 +1012,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       saveGradeScale,
       resetGradeScale,
       promoteStudents,
+      saveStaff,
       addStudent,
       decideApplication,
       addPayment,

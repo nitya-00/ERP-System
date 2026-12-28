@@ -4,6 +4,7 @@ import { authRateLimit } from "../middleware/rate-limit.middleware.js";
 import { authRouter } from "../modules/auth/auth.routes.js";
 import { academicsRouter } from "../modules/academics/academics.routes.js";
 import { teachersRouter } from "../modules/teachers/teachers.routes.js";
+import { staffRouter } from "../modules/staff/staff.routes.js";
 import { studentsRouter, childrenRouter } from "../modules/students/students.routes.js";
 import { guardiansRouter } from "../modules/guardians/guardians.routes.js";
 import { attendanceRouter } from "../modules/attendance/attendance.routes.js";
@@ -22,6 +23,7 @@ v1Router.get("/", (_req, res) => {
 v1Router.use("/auth", authRouter);
 v1Router.use("/academics", academicsRouter);
 v1Router.use("/teachers", teachersRouter);
+v1Router.use("/staff", staffRouter);
 v1Router.use("/students", studentsRouter);
 v1Router.use("/children", childrenRouter);
 v1Router.use("/guardians", guardiansRouter);

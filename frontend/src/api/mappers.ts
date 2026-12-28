@@ -229,6 +229,24 @@ export function personName(row: { firstName: string; middleName?: string | null;
   return [row.firstName, row.middleName, row.lastName].filter(Boolean).join(" ");
 }
 
+/** Non-teaching employee — raw API row, stored as-is (no derived view shape). */
+export type ApiStaff = {
+  id: string;
+  employeeNumber: string;
+  firstName: string;
+  middleName?: string | null;
+  lastName: string;
+  email?: string | null;
+  phone?: string | null;
+  department?: string | null;
+  designation?: string | null;
+  qualification?: string | null;
+  joinDate?: string | null;
+  status: "ACTIVE" | "ON_LEAVE" | "INACTIVE" | "LEFT";
+  createdAt?: string;
+  updatedAt?: string;
+};
+
 /**
  * Class-teacher names per section id (or class id for section-less classes),
  * derived from assignments marked `isClassTeacher` — feeds ClassRow.classTeacher.
